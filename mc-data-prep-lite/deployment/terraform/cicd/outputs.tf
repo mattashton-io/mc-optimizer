@@ -12,6 +12,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+output "resolved_project_ids" {
+  description = "Resolved Google Cloud Project IDs (from variables or active gcloud config)"
+  value = {
+    cicd_runner = local.cicd_runner_project_id
+    staging     = local.staging_project_id
+    prod        = local.prod_project_id
+  }
+}
+
 output "app_service_account_emails" {
   description = "Application service account emails by environment"
   value       = { for k, v in google_service_account.app_sa : k => v.email }

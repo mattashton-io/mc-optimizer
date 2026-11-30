@@ -127,8 +127,10 @@ def _resolve_app_url(app_url: str | None) -> str:
     if env_url := os.getenv("APP_URL"):
         return env_url
 
+    from .project_utils import get_project_id
+
     agent_engine_id = os.getenv("GOOGLE_CLOUD_AGENT_ENGINE_ID")
-    project = os.getenv("GOOGLE_CLOUD_PROJECT")
+    project = get_project_id()
     # Not GOOGLE_CLOUD_LOCATION: the agent pins it to "global", which would build
     # an invalid "global-aiplatform.googleapis.com" URL.
     location = os.getenv("GOOGLE_CLOUD_AGENT_ENGINE_LOCATION", "us-east1")

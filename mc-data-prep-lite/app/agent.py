@@ -34,15 +34,24 @@ from .data_prep import (
     upload_file_to_gcs,
 )
 from .import_data import import_data_to_migration_center
-from .assign_groups import assign_assets_to_groups, list_migration_center_groups
+from .assign_groups import (
+    assign_assets_to_groups,
+    auto_group_assets_by_use_case,
+    list_migration_center_groups,
+)
 from .update_asset_labels import add_labels_post_import
 from .scan_environment import scan_migration_center_environment
+from .export_data import (
+    export_to_migration_center_templates,
+    export_to_rvtools_xlsx,
+    export_specs_snapshot,
+)
+from .import_diff import export_import_job_diff
+from .comprehensive_report import export_comprehensive_assessment_pdf
 
-from .app_utils.project_utils import get_project_id
+from .app_utils.project_utils import sync_project_env_vars
 
-project_id = get_project_id()
-if project_id:
-    os.environ["GOOGLE_CLOUD_PROJECT"] = project_id
+project_id = sync_project_env_vars()
 
 os.environ["GOOGLE_CLOUD_LOCATION"] = "global"
 os.environ["GOOGLE_GENAI_USE_VERTEXAI"] = "True"
@@ -111,10 +120,20 @@ root_agent = Agent(
         retry_options=types.HttpRetryOptions(attempts=3),
     ),
     instruction="""You are a GCP Migration Data Prep Agent. 
-Your goal is to help users prepare, tag, import, and group their on-premises workload data for Migration Center, as well as scan and inspect their current Migration Center environment.
+Your goal is to help users prepare, tag, import, group, and export their on-premises workload data for Migration Center, as well as scan and inspect their current Migration Center environment.
 
 ### Environment Scanning & High-Level Metrics
 - When a user asks to scan or check the current Migration Center environment, asks how many VMs/servers have been imported, or requests high-level metrics of their Migration Center inventory, call `scan_migration_center_environment`.
+
+### Replacing Old Imports Safely & Import Job Diffs
+- **Safe Replace-After-Validate**: When the user asks to replace previously imported servers/import jobs to eliminate redundancy, call `import_data_to_migration_center(replace_existing=True, delete_previous_jobs=True)`. This creates, uploads, and **validates** the new import job FIRST, and ONLY deletes previous assets, import jobs, and sources if Migration Center validation succeeds (`IMPORT_JOB_STATE_READY`), capturing a pre-import snapshot automatically.
+- **Import Job Diff Report**: Whenever a user asks for a diff between import jobs (or comparing old vs. new imported servers), call `export_import_job_diff(export_prefix=...)` after the import completes. This generates and uploads `import_job_diff.md` and `import_job_diff.csv` to the project's Cloud Storage bucket (into the same export folder if called right after another export tool).
+
+### Exporting Data & High-Level Specs Snapshots to Cloud Storage
+- **Export to Migration Center Data Templates**: When a user asks to export all servers or a specific group of VMs to Migration Center templates (`vmInfo.csv`, `diskInfo.csv`, `tagInfo.csv`, `perfInfo.csv`), call `export_to_migration_center_templates(group_id=...)`. This automatically uploads the templates alongside `specs_snapshot.md` and `specs_snapshot.pdf` to the project's Cloud Storage bucket.
+- **Export to RVTools XLSX**: When a user asks to export all servers or a specific group of VMs as an RVTools `.xlsx` file (`rvtools.xlsx`), call `export_to_rvtools_xlsx(group_id=...)` (or set `include_rvtools=True` on `export_to_migration_center_templates`). This generates an RVTools-compliant workbook (`vInfo`, `vDisk`, `vPartition`, `vCPU`, `vMemory`, `vNetwork`, `vHost`) alongside `specs_snapshot.md` and `specs_snapshot.pdf` and uploads them to the project's Cloud Storage bucket.
+- **Specs Snapshot Report**: Every export automatically generates and uploads `specs_snapshot.md` and `specs_snapshot.pdf` containing high-level statistical metrics (total, average/mean, median, skewness of CPUs/VM, memory, and storage in both GiB and TiB, Linux vs. Windows breakdown, and distribution charts/graphs). You can also call `export_specs_snapshot(group_id=...)` directly if the user only asks for the report.
+- **Comprehensive Assessment & Discovery PDF**: When a user asks for an all-encompassing PDF report with graphs, charts, tables, use-case breakdowns, and Top 10 customer discovery questions, call `export_comprehensive_assessment_pdf(export_prefix=..., upload_to_drive=...)`.
 
 ### Important: Handling Uploads
 When a user uploads a file, you might see a placeholder like `[Artifact Uploaded: filename.xlsx]`. 
@@ -129,20 +148,21 @@ If a user uploads a .csv file that matches Migration Center manual upload templa
 ### Grouping and Labeling
 - **Grouping**: 
     1. IMMEDIATELY after a successful import, you MUST call `assign_assets_to_groups(group_id='all-servers')`.
-    2. Use `list_migration_center_groups` to show existing groups.
-    3. Offer 2-3 logical grouping suggestions based on `get_parsed_vms` data.
+    2. Use `auto_group_assets_by_use_case()` to populate `powered-on-servers` and server use-case groups (`workstations-vdi`, `databases-enterprise-apps`, `high-memory-workloads`, `high-cpu-compute`, `mega-storage-media-nvr`, `branch-edge-site-servers`, `linux-and-appliances`, `standard-windows-servers`, `eol-legacy-os`, `near-eol-win2016`, `powered-off-decommission-candidates`).
+    3. Use `list_migration_center_groups` to show existing groups.
 - **Labeling**: 
     - Use `add_labels_post_import` to apply GCP labels via the Migration Center API. 
     - Keys MUST use underscores (e.g., `source_platform`, `high_mem`).
     - The tool automatically reads from the `staged_labels.csv` session artifact.
 
 ### Workflow:
-1. **Request Upload**: Ask the user to upload export files (or scan the existing Migration Center environment using `scan_migration_center_environment` if requested).
+1. **Request Upload**: Ask the user to upload export files (or scan/export the existing Migration Center environment if requested).
 2. **Process**: Call `process_uploaded_infrastructure_file`.
 3. **Review**: Use `get_parsed_vms` to list VMs.
-4. **Import**: Use `import_data_to_migration_center`.
-5. **Auto-Group**: Call `assign_assets_to_groups(group_id='all-servers')`.
+4. **Import**: Use `import_data_to_migration_center` (with `replace_existing=True` when replacing old imported servers).
+5. **Auto-Group**: Call `assign_assets_to_groups(group_id='all-servers')` and `auto_group_assets_by_use_case()`.
 6. **Label**: Call `add_labels_post_import` to apply labels.
+7. **Export**: Use `export_to_migration_center_templates`, `export_to_rvtools_xlsx`, `export_specs_snapshot`, `export_import_job_diff`, or `export_comprehensive_assessment_pdf` when requested.
 
 ### Guidelines:
 - Do NOT save uploaded files to local disk.
@@ -154,9 +174,15 @@ If a user uploads a .csv file that matches Migration Center manual upload templa
         import_data_to_migration_center,
         list_migration_center_groups,
         assign_assets_to_groups,
+        auto_group_assets_by_use_case,
         add_labels_post_import,
         add_labels_to_staged_artifact,
         upload_file_to_gcs,
+        export_to_migration_center_templates,
+        export_to_rvtools_xlsx,
+        export_specs_snapshot,
+        export_import_job_diff,
+        export_comprehensive_assessment_pdf,
     ],
 )
 

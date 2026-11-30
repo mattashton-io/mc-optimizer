@@ -14,19 +14,19 @@
 
 locals {
   project_ids = {
-    default = var.project_id
+    default = local.project_id
   }
 }
 
 
 # Get the project number
 data "google_project" "project" {
-  project_id = var.project_id
+  project_id = local.project_id
 }
 
 # Grant Storage Object Creator role to default compute service account
 resource "google_project_iam_member" "default_compute_sa_storage_object_creator" {
-  project    = var.project_id
+  project    = local.project_id
   role       = "roles/cloudbuild.builds.builder"
   member     = "serviceAccount:${data.google_project.project.number}-compute@developer.gserviceaccount.com"
   depends_on = [resource.google_project_service.services]
@@ -36,7 +36,7 @@ resource "google_project_iam_member" "default_compute_sa_storage_object_creator"
 resource "google_service_account" "app_sa" {
   account_id   = "${var.project_name}-app"
   display_name = "${var.project_name} Agent Service Account"
-  project      = var.project_id
+  project      = local.project_id
   depends_on   = [resource.google_project_service.services]
 }
 
@@ -64,7 +64,7 @@ resource "google_project_iam_member" "vertex_ai_sa_permissions" {
     join(",", pair) => pair[1]
   }
 
-  project = var.project_id
+  project = local.project_id
   role    = each.value
   member  = google_project_service_identity.vertex_sa.member
   depends_on = [resource.google_project_service.services]

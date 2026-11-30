@@ -22,7 +22,7 @@ from google.cloud import logging as google_cloud_logging
 from vertexai.agent_engines.templates.adk import AdkApp
 
 from app.agent import app as adk_app
-from app.app_utils.project_utils import get_project_id
+from app.app_utils.project_utils import sync_project_env_vars
 from app.app_utils.telemetry import setup_telemetry
 from app.app_utils.typing import Feedback
 
@@ -33,7 +33,7 @@ load_dotenv()
 class AgentEngineApp(AdkApp):
     def set_up(self) -> None:
         """Initialize the agent engine app with logging and telemetry."""
-        project_id = get_project_id()
+        project_id = sync_project_env_vars()
         vertexai.init(project=project_id)
         setup_telemetry()
         super().set_up()

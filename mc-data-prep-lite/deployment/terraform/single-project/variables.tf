@@ -20,7 +20,8 @@ variable "project_name" {
 
 variable "project_id" {
   type        = string
-  description = "Google Cloud Project ID for resource deployment."
+  description = "Google Cloud Project ID for resource deployment. Defaults to active `gcloud config get-value project` when null or empty."
+  default     = null
 }
 
 variable "region" {

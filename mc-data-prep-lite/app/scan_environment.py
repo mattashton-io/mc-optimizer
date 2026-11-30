@@ -49,10 +49,13 @@ async def scan_migration_center_environment(
     power_states: Counter[str] = Counter()
     platforms: Counter[str] = Counter()
     labels_counter: Counter[str] = Counter()
+    group_asset_counts: Counter[str] = Counter()
     sample_vms: list[str] = []
 
     for asset in assets:
         asset_id = asset.name.split("/")[-1]
+        for ag in getattr(asset, "assigned_groups", None) or []:
+            group_asset_counts[str(ag).split("/")[-1]] += 1
         md = getattr(asset, "machine_details", None)
         vm_details = getattr(asset, "virtual_machine_details", None)
 
@@ -127,9 +130,9 @@ async def scan_migration_center_environment(
     try:
         for g in client.list_groups(parent=parent):
             g_id = g.name.split("/")[-1]
-            g_size = getattr(g, "size", 0) or 0
+            g_size = group_asset_counts.get(g_id, 0) or getattr(g, "size", 0) or 0
             groups_summary.append(
-                f"{g.display_name or g_id} (ID: `{g_id}`, Assets: {g_size})"
+                f"{g.display_name or g_id} (ID: `{g_id}`, Assets: {g_size:,})"
             )
     except Exception:
         pass

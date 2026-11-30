@@ -24,6 +24,10 @@ terraform {
       source  = "integrations/github"
       version = "~> 6.5.0"
     }
+    external = {
+      source  = "hashicorp/external"
+      version = "~> 2.3"
+    }
     random = {
       source  = "hashicorp/random"
       version = "~> 3.7.0"
@@ -35,21 +39,26 @@ terraform {
   }
 }
 
+data "external" "gcloud_config" {
+  program = ["python3", "${path.module}/../shared/get_gcloud_project.py"]
+}
+
 provider "google" {
+  project               = local.cicd_runner_project_id
   region                = var.region
   user_project_override = true
 }
 
 provider "google" {
   alias                 = "staging_billing_override"
-  billing_project       = var.staging_project_id
+  billing_project       = local.staging_project_id
   region                = var.region
   user_project_override = true
 }
 
 provider "google" {
   alias                 = "prod_billing_override"
-  billing_project       = var.prod_project_id
+  billing_project       = local.prod_project_id
   region                = var.region
   user_project_override = true
 }

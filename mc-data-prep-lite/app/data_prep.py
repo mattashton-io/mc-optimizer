@@ -2,9 +2,245 @@ import io
 import re
 
 import numpy as np
+import openpyxl
 import pandas as pd
 from google.adk.tools import ToolContext
 from google.genai import types
+
+_RVTOOLS_REQUIRED_HEADERS: dict[str, list[str]] = {
+    "vInfo": [
+        "VM",
+        "Powerstate",
+        "Template",
+        "Config status",
+        "DNS Name",
+        "Connection state",
+        "Guest state",
+        "CPUs",
+        "Memory",
+        "Active Memory",
+        "NICs",
+        "Disks",
+        "Total disk capacity MiB",
+        "Provisioned MiB",
+        "In Use MiB",
+        "Primary IP Address",
+        "Network #1",
+        "Datacenter",
+        "Cluster",
+        "Host",
+        "Folder",
+        "OS according to the configuration file",
+        "OS according to the VMware Tools",
+        "VM ID",
+        "VM UUID",
+        "VI SDK Server",
+        "VI SDK API Version",
+    ],
+    "vDisk": [
+        "VM",
+        "Powerstate",
+        "Disk",
+        "Disk Key",
+        "Capacity MiB",
+        "Disk Mode",
+        "Thin",
+        "Controller",
+        "Disk Path",
+        "Raw Comp. Mode",
+        "Datacenter",
+        "Cluster",
+        "Host",
+        "OS according to the configuration file",
+        "OS according to the VMware Tools",
+        "VM ID",
+        "VM UUID",
+        "VI SDK Server",
+    ],
+    "vPartition": [
+        "VM",
+        "Powerstate",
+        "Disk Key",
+        "Disk",
+        "Capacity MiB",
+        "Consumed MiB",
+        "Free MiB",
+        "Free %",
+        "OS according to the configuration file",
+        "OS according to the VMware Tools",
+        "VM ID",
+        "VM UUID",
+        "VI SDK Server",
+    ],
+    "vCPU": [
+        "VM",
+        "Powerstate",
+        "CPUs",
+        "Sockets",
+        "Cores p/s",
+        "Cluster",
+        "Host",
+        "OS according to the configuration file",
+        "OS according to the VMware Tools",
+        "VM ID",
+        "VM UUID",
+        "VI SDK Server",
+    ],
+    "vMemory": [
+        "VM",
+        "Powerstate",
+        "Size MiB",
+        "Consumed",
+        "Cluster",
+        "Host",
+        "OS according to the configuration file",
+        "VM ID",
+        "VM UUID",
+        "VI SDK Server",
+    ],
+    "vNetwork": [
+        "VM",
+        "Powerstate",
+        "NIC label",
+        "Adapter",
+        "Network",
+        "Mac Address",
+        "IPv4 Address",
+        "IPv6 Address",
+        "Cluster",
+        "OS according to the configuration file",
+        "OS according to the VMware Tools",
+        "VM ID",
+        "VM UUID",
+        "VI SDK Server",
+    ],
+    "vHost": [
+        "Host",
+        "Datacenter",
+        "Cluster",
+        "Config status",
+        "CPU Model",
+        "Speed",
+        "HT Available",
+        "HT Active",
+        "# CPU",
+        "Cores per CPU",
+        "# Cores",
+        "CPU usage %",
+        "# Memory",
+        "Memory usage %",
+        "# NICs",
+        "# HBAs",
+        "# VMs total",
+        "# VMs",
+        "VMs per Core",
+        "# vCPUs",
+        "vCPUs per Core",
+        "vRAM",
+        "ESX Version",
+        "Boot time",
+        "Vendor",
+        "Model",
+        "NTP Server(s)",
+        "Time Zone",
+    ],
+}
+
+
+def _extract_vm_name_from_path(path_val: object) -> str:
+    """Extracts a VM name from a vSphere .vmx Path value if present."""
+    if path_val is None:
+        return ""
+    text = str(path_val).strip()
+    if not text or text.lower() == "nan":
+        return ""
+    match = re.search(r"([^/\\\]]+)\.vmx$", text, re.IGNORECASE)
+    if match:
+        return match.group(1).strip()
+    return ""
+
+
+def _default_rvtools_cell_value(
+    col_name: str, row_idx: int, row_lookup: dict[str, object]
+) -> str:
+    """Returns a safe default value for a missing required RVTools column."""
+    if col_name == "VM":
+        from_path = _extract_vm_name_from_path(row_lookup.get("Path"))
+        if from_path:
+            return from_path
+        dns_name = str(row_lookup.get("DNS Name") or "").strip()
+        if dns_name and dns_name.lower() != "nan":
+            return dns_name.split(".")[0]
+        return f"vm-{row_idx - 1}"
+    if col_name == "Host":
+        return f"host-{row_idx - 1}"
+    if col_name == "Template":
+        return "False"
+    if col_name == "Powerstate":
+        return "poweredOn"
+    return ""
+
+
+def _normalize_rvtools_xlsx(file_bytes: bytes) -> tuple[bytes, list[str]]:
+    """Ensures required RVTools headers exist on vInfo and companion tabs.
+
+    Returns (possibly updated xlsx bytes, list of '<sheet>: <added cols>' summaries).
+    """
+    try:
+        wb = openpyxl.load_workbook(io.BytesIO(file_bytes))
+    except Exception:
+        return file_bytes, []
+
+    if "vInfo" not in wb.sheetnames:
+        return file_bytes, []
+
+    added_summary: list[str] = []
+    for sheet_name, required_headers in _RVTOOLS_REQUIRED_HEADERS.items():
+        if sheet_name not in wb.sheetnames:
+            continue
+        ws = wb[sheet_name]
+        if ws.max_row < 1:
+            continue
+
+        existing_headers: list[str] = []
+        for cell in ws[1]:
+            val = str(cell.value).strip() if cell.value is not None else ""
+            if cell.value is not None and val != cell.value:
+                cell.value = val
+            existing_headers.append(val)
+
+        missing = [h for h in required_headers if h not in existing_headers]
+        if not missing:
+            continue
+
+        added_summary.append(f"{sheet_name}: {', '.join(missing)}")
+        col_indices = {h: idx + 1 for idx, h in enumerate(existing_headers) if h}
+        next_col = len(existing_headers) + 1
+
+        for h in missing:
+            ws.cell(row=1, column=next_col, value=h)
+            col_indices[h] = next_col
+            next_col += 1
+
+        for row_idx in range(2, ws.max_row + 1):
+            row_lookup = {
+                h: ws.cell(row=row_idx, column=c_idx).value
+                for h, c_idx in col_indices.items()
+                if h not in missing
+            }
+            for h in missing:
+                ws.cell(
+                    row=row_idx,
+                    column=col_indices[h],
+                    value=_default_rvtools_cell_value(h, row_idx, row_lookup),
+                )
+
+    if not added_summary:
+        return file_bytes, []
+
+    out_buf = io.BytesIO()
+    wb.save(out_buf)
+    return out_buf.getvalue(), added_summary
 
 
 def filter_powered_on_vms(df: pd.DataFrame) -> pd.DataFrame:
@@ -54,9 +290,19 @@ def process_inventory_upload(file_dict: dict[str, pd.DataFrame]) -> pd.DataFrame
         df_vmem = file_dict["vMemory"].copy()
         df_vpart = file_dict["vPartition"].copy()
 
+        # Derive VM column on vInfo if missing (e.g. anonymized exports)
+        if "VM" not in df_vinfo.columns:
+            df_vinfo["VM"] = [
+                _default_rvtools_cell_value(
+                    "VM",
+                    idx + 2,
+                    {"Path": row.get("Path"), "DNS Name": row.get("DNS Name")},
+                )
+                for idx, (_, row) in enumerate(df_vinfo.iterrows())
+            ]
+
         # Strip trailing/leading spaces from VM names to ensure robust merging
-        if "VM" in df_vinfo.columns:
-            df_vinfo["VM"] = df_vinfo["VM"].astype(str).str.strip()
+        df_vinfo["VM"] = df_vinfo["VM"].astype(str).str.strip()
         if "VM" in df_vmem.columns:
             df_vmem["VM"] = df_vmem["VM"].astype(str).str.strip()
         if "VM" in df_vpart.columns:
@@ -64,11 +310,15 @@ def process_inventory_upload(file_dict: dict[str, pd.DataFrame]) -> pd.DataFrame
 
         vmem_data = (
             df_vmem[["VM", "Size MiB"]].drop_duplicates(subset=["VM"])
-            if "Size MiB" in df_vmem.columns
+            if "VM" in df_vmem.columns and "Size MiB" in df_vmem.columns
             else pd.DataFrame()
         )
 
-        if "Capacity MiB" in df_vpart.columns and "Consumed MiB" in df_vpart.columns:
+        if (
+            "VM" in df_vpart.columns
+            and "Capacity MiB" in df_vpart.columns
+            and "Consumed MiB" in df_vpart.columns
+        ):
             vpart_agg = (
                 df_vpart.groupby("VM")
                 .agg({"Capacity MiB": "sum", "Consumed MiB": "sum"})
@@ -360,11 +610,20 @@ async def process_uploaded_infrastructure_file(
         )
 
         # Check for raw RVTools Excel file pass-through
+        added_rvtools_cols: list[str] = []
         if is_excel:
+            file_bytes, added_rvtools_cols = _normalize_rvtools_xlsx(file_bytes)
+            if added_rvtools_cols:
+                part = types.Part(
+                    inline_data=types.Blob(
+                        data=file_bytes,
+                        mime_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    )
+                )
             print(
                 "Notice: Detected a raw RVTools Excel file. Google Cloud Migration Center natively supports this format. Staging raw 'rvtools.xlsx' artifact for direct upload..."
             )
-            # Save the raw bytes directly as 'rvtools.xlsx' artifact for direct upload
+            # Save the bytes as 'rvtools.xlsx' artifact for direct upload
             await tool_context.save_artifact("rvtools.xlsx", part)
 
         # Detect structure
@@ -602,6 +861,8 @@ async def process_uploaded_infrastructure_file(
         )
         if is_excel:
             success_msg += "Notice: Detected a raw RVTools Excel file. Staged raw 'rvtools.xlsx' artifact successfully for native Google Cloud Migration Center import. "
+            if added_rvtools_cols:
+                success_msg += f"Auto-populated missing required RVTools columns: {'; '.join(added_rvtools_cols)}. "
         success_msg += "You can now run 'get_parsed_vms' to review or 'import_data_to_migration_center' to proceed."
 
         return success_msg

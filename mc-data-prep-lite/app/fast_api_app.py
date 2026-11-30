@@ -17,12 +17,12 @@ from fastapi import FastAPI
 from google.adk.cli.fast_api import get_fast_api_app
 from google.cloud import logging as google_cloud_logging
 
-from app.app_utils.project_utils import get_project_id
+from app.app_utils.project_utils import sync_project_env_vars
 from app.app_utils.telemetry import setup_telemetry
 from app.app_utils.typing import Feedback
 
 setup_telemetry()
-project_id = get_project_id()
+project_id = sync_project_env_vars()
 logging_client = google_cloud_logging.Client(project=project_id)
 logger = logging_client.logger(__name__)
 allow_origins = (

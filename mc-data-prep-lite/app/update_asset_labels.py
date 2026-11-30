@@ -83,6 +83,12 @@ async def add_labels_post_import(
                 clean = "l_" + clean
             return clean[:63]
 
+        normalized_labels_map = {
+            m_id.lower().strip(): labels for m_id, labels in final_labels_dict.items()
+        }
+        pending_requests: list[migrationcenter_v1.UpdateAssetRequest] = []
+        update_mask = field_mask_pb2.FieldMask(paths=["labels"])
+
         # 3. Process Updates per Asset
         for asset in assets:
             asset_full_name = asset.name
@@ -109,16 +115,11 @@ async def add_labels_post_import(
                     bios_uuid = raw_md_uuid.lower().strip()
 
             # Find metadata for this asset (case-insensitive ID, name, or bios_uuid match)
-            new_labels = None
-            for m_id, labels in final_labels_dict.items():
-                m_id_clean = m_id.lower().strip()
-                if (
-                    m_id_clean == asset_id
-                    or (vm_name and m_id_clean == vm_name)
-                    or (bios_uuid and m_id_clean == bios_uuid)
-                ):
-                    new_labels = labels
-                    break
+            new_labels = (
+                normalized_labels_map.get(asset_id)
+                or (normalized_labels_map.get(vm_name) if vm_name else None)
+                or (normalized_labels_map.get(bios_uuid) if bios_uuid else None)
+            )
 
             if not new_labels:
                 continue
@@ -136,24 +137,44 @@ async def add_labels_post_import(
                     needs_update = True
 
             if needs_update:
-                log(f"Updating labels for asset {asset_id}...")
-                try:
-                    updated_asset = migrationcenter_v1.Asset()
-                    updated_asset.name = asset_full_name
-                    for k, v in current_labels.items():
-                        updated_asset.labels[k] = v
-
-                    update_mask = field_mask_pb2.FieldMask(paths=["labels"])
-                    client.update_asset(
-                        request=migrationcenter_v1.UpdateAssetRequest(
-                            asset=updated_asset, update_mask=update_mask
-                        )
+                updated_asset = migrationcenter_v1.Asset()
+                updated_asset.name = asset_full_name
+                for k, v in current_labels.items():
+                    updated_asset.labels[k] = v
+                pending_requests.append(
+                    migrationcenter_v1.UpdateAssetRequest(
+                        asset=updated_asset, update_mask=update_mask
                     )
-                    updated_count += 1
-                except Exception as ex:
-                    errors.append(f"Failed {asset_id}: {ex}")
+                )
             else:
                 skipped_count += 1
+
+        # 4. Execute Updates in Batches (up to 500 per RPC for speed & reliability)
+        batch_size = 500
+        if pending_requests:
+            log(f"Applying labels to {len(pending_requests)} assets in batches of {batch_size}...")
+            for i in range(0, len(pending_requests), batch_size):
+                chunk = pending_requests[i : i + batch_size]
+                try:
+                    client.batch_update_assets(
+                        request=migrationcenter_v1.BatchUpdateAssetsRequest(
+                            parent=parent,
+                            requests=chunk,
+                        )
+                    )
+                    updated_count += len(chunk)
+                except Exception as batch_ex:
+                    log(
+                        f"Batch update failed ({batch_ex}); falling back to individual updates for chunk {i}..."
+                    )
+                    for req_item in chunk:
+                        try:
+                            client.update_asset(request=req_item)
+                            updated_count += 1
+                        except Exception as ex:
+                            errors.append(
+                                f"Failed {req_item.asset.name.split('/')[-1]}: {ex}"
+                            )
 
         summary = (
             f"Labeling Complete. Updated: {updated_count}, Skipped: {skipped_count}."

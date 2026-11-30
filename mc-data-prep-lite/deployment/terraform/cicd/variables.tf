@@ -20,17 +20,20 @@ variable "project_name" {
 
 variable "prod_project_id" {
   type        = string
-  description = "**Production** Google Cloud Project ID for resource deployment."
+  description = "**Production** Google Cloud Project ID for resource deployment. Defaults to active `gcloud config get-value project` when null or empty."
+  default     = null
 }
 
 variable "staging_project_id" {
   type        = string
-  description = "**Staging** Google Cloud Project ID for resource deployment."
+  description = "**Staging** Google Cloud Project ID for resource deployment. Defaults to active `gcloud config get-value project` when null or empty."
+  default     = null
 }
 
 variable "cicd_runner_project_id" {
   type        = string
-  description = "Google Cloud Project ID where CI/CD pipelines will execute."
+  description = "Google Cloud Project ID where CI/CD pipelines will execute. Defaults to active `gcloud config get-value project` when null or empty."
+  default     = null
 }
 
 variable "region" {

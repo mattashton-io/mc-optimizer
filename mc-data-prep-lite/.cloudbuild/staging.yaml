@@ -30,8 +30,14 @@ steps:
       - "-c"
       - |
         export PATH="$$HOME/.local/bin:$$PATH"
+        TARGET_PROJECT="${_STAGING_PROJECT_ID}"
+        if [ -z "$$TARGET_PROJECT" ]; then
+          TARGET_PROJECT="$$(gcloud config get-value project --quiet 2>/dev/null || true)"
+          [ "$$TARGET_PROJECT" = "(unset)" ] && TARGET_PROJECT=""
+        fi
+        TARGET_PROJECT="$${TARGET_PROJECT:-${PROJECT_ID}}"
         uvx google-agents-cli@1.3.1 deploy \
-          --project ${_STAGING_PROJECT_ID} \
+          --project "$$TARGET_PROJECT" \
           --region ${_REGION} \
           --service-account=${_APP_SERVICE_ACCOUNT_STAGING} \
           --update-env-vars="OTEL_RESOURCE_ATTRIBUTES=service.version=${COMMIT_SHA},LOGS_BUCKET_NAME=${_LOGS_BUCKET_NAME_STAGING}"
@@ -103,7 +109,7 @@ steps:
         echo "_________________________________________________________________________"
 
 substitutions:
-  _STAGING_PROJECT_ID: la-county-isd-ashton
+  _STAGING_PROJECT_ID: ""
   _REGION: us-central1
 
 logsBucket: gs://${PROJECT_ID}-mc-data-prep-lite-logs/build-logs

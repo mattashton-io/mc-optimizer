@@ -22,7 +22,7 @@ data "google_project" "projects" {
 resource "google_project_iam_member" "cicd_project_roles" {
   for_each = toset(var.cicd_roles)
 
-  project    = var.cicd_runner_project_id
+  project    = local.cicd_runner_project_id
   role       = each.value
   member     = "serviceAccount:${resource.google_service_account.cicd_runner_sa.email}"
   depends_on = [resource.google_project_service.cicd_services, resource.google_project_service.deploy_project_services]

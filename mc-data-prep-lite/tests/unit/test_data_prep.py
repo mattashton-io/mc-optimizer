@@ -12,9 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import io
+from unittest.mock import AsyncMock, MagicMock, patch
+
 import pandas as pd
 import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
+from google.genai import types
 
 from app.data_prep import _transform_in_memory, process_inventory_upload
 
@@ -547,6 +550,121 @@ def test_transform_in_memory_generic_normalizes_scvmm_power_state() -> None:
     transformed = _transform_in_memory(df_vm, pd.DataFrame(), "hyperv", is_generic=True)
     statuses = transformed["vms"]["MachineStatus(optional)"].tolist()
     assert statuses == ["Running", "Stopped", "Stopped"]
+
+
+@pytest.mark.asyncio
+async def test_process_uploaded_infrastructure_file_fills_missing_rvtools_columns() -> None:
+    """Tests that missing vInfo columns like DNS Name, Folder, VI SDK Server are added to rvtools.xlsx."""
+    import openpyxl
+
+    wb = openpyxl.Workbook()
+    ws_info = wb.active
+    ws_info.title = "vInfo"
+    ws_info.append(["VM", "Powerstate", "CPUs", "Memory", "Total disk capacity MiB", "OS according to the configuration file"])
+    ws_info.append(["web-01", "poweredOn", 4, 8192, 102400, "Ubuntu Linux (64-bit)"])
+
+    ws_cpu = wb.create_sheet("vCPU")
+    ws_cpu.append(["VM", "CPUs"])
+    ws_cpu.append(["web-01", 4])
+
+    ws_mem = wb.create_sheet("vMemory")
+    ws_mem.append(["VM", "Size MiB"])
+    ws_mem.append(["web-01", 8192])
+
+    ws_part = wb.create_sheet("vPartition")
+    ws_part.append(["VM", "Capacity MiB", "Consumed MiB"])
+    ws_part.append(["web-01", 102400, 40960])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+
+    mock_part = types.Part(
+        inline_data=types.Blob(
+            data=buf.getvalue(),
+            mime_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+    )
+    saved: dict[str, types.Part] = {}
+
+    async def save_side_effect(name: str, part: types.Part) -> None:
+        saved[name] = part
+
+    mock_tool_context = MagicMock()
+    mock_tool_context.load_artifact = AsyncMock(return_value=mock_part)
+    mock_tool_context.save_artifact = AsyncMock(side_effect=save_side_effect)
+
+    from app.data_prep import process_uploaded_infrastructure_file
+
+    result = await process_uploaded_infrastructure_file(
+        artifact_id="GCVE_RVTools_10NOV2026.xlsx",
+        format_type="vmware",
+        tool_context=mock_tool_context,
+    )
+
+    assert "Successfully processed 1 VMs" in result
+    assert "Auto-populated missing required RVTools columns" in result
+    assert "rvtools.xlsx" in saved
+
+    staged_wb = openpyxl.load_workbook(io.BytesIO(saved["rvtools.xlsx"].inline_data.data), read_only=True)
+    vinfo_headers = [c.value for c in next(staged_wb["vInfo"].iter_rows(min_row=1, max_row=1))]
+    for col in ("DNS Name", "Folder", "VI SDK Server"):
+        assert col in vinfo_headers
+
+
+@pytest.mark.asyncio
+async def test_process_uploaded_infrastructure_file_derives_missing_vm_column() -> None:
+    """Tests that anonymized RVTools xlsx exports missing the VM column derive VM from Path."""
+    import openpyxl
+
+    wb = openpyxl.Workbook()
+    ws_info = wb.active
+    ws_info.title = "vInfo"
+    ws_info.append(["Powerstate", "CPUs", "Memory", "Path", "OS according to the configuration file"])
+    ws_info.append(["poweredOn", 8, 8192, "[DS1] campc1/campc1.vmx", "Microsoft Windows 10 (64-bit)"])
+
+    ws_cpu = wb.create_sheet("vCPU")
+    ws_cpu.append(["Powerstate", "CPUs"])
+    ws_cpu.append(["poweredOn", 8])
+
+    ws_mem = wb.create_sheet("vMemory")
+    ws_mem.append(["Size MiB"])
+    ws_mem.append([8192])
+
+    ws_part = wb.create_sheet("vPartition")
+    ws_part.append(["Powerstate", "Capacity MiB", "Consumed MiB"])
+    ws_part.append(["poweredOn", 152982, 120181])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+
+    mock_part = types.Part(
+        inline_data=types.Blob(
+            data=buf.getvalue(),
+            mime_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+    )
+    saved: dict[str, types.Part] = {}
+
+    async def save_side_effect(name: str, part: types.Part) -> None:
+        saved[name] = part
+
+    mock_tool_context = MagicMock()
+    mock_tool_context.load_artifact = AsyncMock(return_value=mock_part)
+    mock_tool_context.save_artifact = AsyncMock(side_effect=save_side_effect)
+
+    from app.data_prep import process_uploaded_infrastructure_file
+
+    result = await process_uploaded_infrastructure_file(
+        artifact_id="RVTools_export_gcp.xlsx",
+        format_type="vmware",
+        tool_context=mock_tool_context,
+    )
+
+    assert "Successfully processed 1 VMs" in result
+    staged_wb = openpyxl.load_workbook(io.BytesIO(saved["rvtools.xlsx"].inline_data.data), read_only=True)
+    vinfo_rows = list(staged_wb["vInfo"].iter_rows(min_row=1, max_row=2, values_only=True))
+    row_dict = dict(zip(vinfo_rows[0], vinfo_rows[1]))
+    assert row_dict["VM"] == "campc1"
 
 
 

@@ -15,13 +15,13 @@
 # a. Create PR checks trigger
 resource "google_cloudbuild_trigger" "pr_checks" {
   name            = "pr-${var.project_name}"
-  project         = var.cicd_runner_project_id
+  project         = local.cicd_runner_project_id
   location        = var.region
   description     = "Trigger for PR checks"
   service_account = resource.google_service_account.cicd_runner_sa.id
 
   repository_event_config {
-    repository = "projects/${var.cicd_runner_project_id}/locations/${var.region}/connections/${var.host_connection_name}/repositories/${var.repository_name}"
+    repository = "projects/${local.cicd_runner_project_id}/locations/${var.region}/connections/${var.host_connection_name}/repositories/${var.repository_name}"
     pull_request {
       branch = "main"
     }
@@ -46,13 +46,13 @@ resource "google_cloudbuild_trigger" "pr_checks" {
 # b. Create CD pipeline trigger
 resource "google_cloudbuild_trigger" "cd_pipeline" {
   name            = "cd-${var.project_name}"
-  project         = var.cicd_runner_project_id
+  project         = local.cicd_runner_project_id
   location        = var.region
   service_account = resource.google_service_account.cicd_runner_sa.id
   description     = "Trigger for CD pipeline"
 
   repository_event_config {
-    repository = "projects/${var.cicd_runner_project_id}/locations/${var.region}/connections/${var.host_connection_name}/repositories/${var.repository_name}"
+    repository = "projects/${local.cicd_runner_project_id}/locations/${var.region}/connections/${var.host_connection_name}/repositories/${var.repository_name}"
     push {
       branch = "main"
     }
@@ -67,8 +67,8 @@ resource "google_cloudbuild_trigger" "cd_pipeline" {
   ]
   include_build_logs = "INCLUDE_BUILD_LOGS_WITH_STATUS"
   substitutions = {
-    _STAGING_PROJECT_ID            = var.staging_project_id
-    _LOGS_BUCKET_NAME_STAGING      = resource.google_storage_bucket.logs_data_bucket[var.staging_project_id].name
+    _STAGING_PROJECT_ID            = local.staging_project_id
+    _LOGS_BUCKET_NAME_STAGING      = resource.google_storage_bucket.logs_data_bucket[local.staging_project_id].name
     _APP_SERVICE_ACCOUNT_STAGING   = google_service_account.app_sa["staging"].email
     _REGION                        = var.region
     # Your other CD Pipeline substitutions
@@ -85,12 +85,12 @@ resource "google_cloudbuild_trigger" "cd_pipeline" {
 # c. Create Deploy to production trigger
 resource "google_cloudbuild_trigger" "deploy_to_prod_pipeline" {
   name            = "deploy-${var.project_name}"
-  project         = var.cicd_runner_project_id
+  project         = local.cicd_runner_project_id
   location        = var.region
   description     = "Trigger for deployment to production"
   service_account = resource.google_service_account.cicd_runner_sa.id
   repository_event_config {
-    repository = "projects/${var.cicd_runner_project_id}/locations/${var.region}/connections/${var.host_connection_name}/repositories/${var.repository_name}"
+    repository = "projects/${local.cicd_runner_project_id}/locations/${var.region}/connections/${var.host_connection_name}/repositories/${var.repository_name}"
   }
   filename = ".cloudbuild/deploy-to-prod.yaml"
   include_build_logs = "INCLUDE_BUILD_LOGS_WITH_STATUS"
@@ -98,8 +98,8 @@ resource "google_cloudbuild_trigger" "deploy_to_prod_pipeline" {
     approval_required = true
   }
   substitutions = {
-    _PROD_PROJECT_ID             = var.prod_project_id
-    _LOGS_BUCKET_NAME_PROD       = resource.google_storage_bucket.logs_data_bucket[var.prod_project_id].name
+    _PROD_PROJECT_ID             = local.prod_project_id
+    _LOGS_BUCKET_NAME_PROD       = resource.google_storage_bucket.logs_data_bucket[local.prod_project_id].name
     _APP_SERVICE_ACCOUNT_PROD    = google_service_account.app_sa["prod"].email
     _REGION                      = var.region
     # Your other Deploy to Prod Pipeline substitutions

@@ -28,6 +28,8 @@ from google.adk.artifacts import GcsArtifactService, InMemoryArtifactService
 from google.adk.cli.service_registry import get_service_registry
 from google.adk.cli.utils.service_factory import create_session_service_from_options
 
+from .project_utils import get_project_id
+
 SESSION_SERVICE_URI = "shared://session"
 ARTIFACT_SERVICE_URI = "shared://artifact"
 
@@ -47,7 +49,7 @@ def get_session_service():
         from google.adk.sessions.vertex_ai_session_service import VertexAiSessionService
 
         return VertexAiSessionService(
-            project=os.environ.get("GOOGLE_CLOUD_PROJECT"),
+            project=get_project_id(),
             # Runtime-injected agent-engine region, not GOOGLE_CLOUD_LOCATION
             # (which agent.py pins to "global").
             location=os.environ.get("GOOGLE_CLOUD_AGENT_ENGINE_LOCATION")

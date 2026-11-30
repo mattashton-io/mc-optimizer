@@ -86,6 +86,21 @@ def write_gcs_file(gcs_path: str, content: str):
     bucket_name = get_bucket_name()
     client = get_storage_client()
     bucket = client.bucket(bucket_name)
-    blob = bucket.blob(gcs_path)
+    clean_path = gcs_path.lstrip("/").replace("..", "")
+    blob = bucket.blob(clean_path)
     blob.upload_from_string(content)
-    return f"gs://{bucket_name}/{gcs_path}"
+    return f"gs://{bucket_name}/{clean_path}"
+
+
+def write_gcs_bytes(
+    gcs_path: str, data: bytes, content_type: str = "application/octet-stream"
+) -> str:
+    """Writes raw bytes to a file in the project GCS bucket."""
+    bucket_name = get_bucket_name()
+    client = get_storage_client()
+    bucket = client.bucket(bucket_name)
+    clean_path = gcs_path.lstrip("/").replace("..", "")
+    blob = bucket.blob(clean_path)
+    blob.upload_from_string(data, content_type=content_type)
+    return f"gs://{bucket_name}/{clean_path}"
+

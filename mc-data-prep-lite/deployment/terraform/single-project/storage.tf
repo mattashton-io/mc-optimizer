@@ -14,9 +14,9 @@
 
 # Storage bucket for telemetry logs
 resource "google_storage_bucket" "logs_data_bucket" {
-  name                        = "${var.project_id}-${var.project_name}-logs"
+  name                        = "${local.project_id}-${var.project_name}-logs"
   location                    = var.region
-  project                     = var.project_id
+  project                     = local.project_id
   uniform_bucket_level_access = true
 
   depends_on = [resource.google_project_service.services]
@@ -24,9 +24,9 @@ resource "google_storage_bucket" "logs_data_bucket" {
 
 # Storage bucket for infrastructure export spreadsheets and staged data
 resource "google_storage_bucket" "data_bucket" {
-  name                        = "${var.project_id}-${var.project_name}-data"
+  name                        = "${local.project_id}-${var.project_name}-data"
   location                    = var.region
-  project                     = var.project_id
+  project                     = local.project_id
   uniform_bucket_level_access = true
 
   depends_on = [resource.google_project_service.services]

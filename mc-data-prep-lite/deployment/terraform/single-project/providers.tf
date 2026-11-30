@@ -23,6 +23,10 @@ terraform {
       source  = "hashicorp/google-beta"
       version = ">= 5.0, < 8.0"
     }
+    external = {
+      source  = "hashicorp/external"
+      version = "~> 2.3"
+    }
     random = {
       source  = "hashicorp/random"
       version = "~> 3.7.0"
@@ -34,21 +38,33 @@ terraform {
   }
 }
 
+data "external" "gcloud_config" {
+  program = ["python3", "${path.module}/../shared/get_gcloud_project.py"]
+}
+
+locals {
+  gcloud_project_id = trimspace(try(data.external.gcloud_config.result.project_id, ""))
+  project_id = coalesce(
+    var.project_id != null && trimspace(var.project_id) != "" ? trimspace(var.project_id) : null,
+    local.gcloud_project_id != "" ? local.gcloud_project_id : null
+  )
+}
+
 provider "google" {
-  project               = var.project_id
+  project               = local.project_id
   region                = var.region
   user_project_override = true
 }
 
 provider "google" {
   alias                 = "billing_override"
-  billing_project       = var.project_id
+  billing_project       = local.project_id
   region                = var.region
   user_project_override = true
 }
 
 provider "google-beta" {
-  project               = var.project_id
+  project               = local.project_id
   region                = var.region
   user_project_override = true
 }

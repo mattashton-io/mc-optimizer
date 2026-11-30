@@ -12,6 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+output "project_id" {
+  description = "Resolved Google Cloud Project ID (from var.project_id or active gcloud config)"
+  value       = local.project_id
+}
+
 output "app_service_account_email" {
   description = "Application service account email"
   value       = google_service_account.app_sa.email

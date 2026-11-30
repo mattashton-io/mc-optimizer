@@ -43,16 +43,33 @@ locals {
     "telemetry.googleapis.com",
   ]
 
+  gcloud_project_id = trimspace(try(data.external.gcloud_config.result.project_id, ""))
+
+  prod_project_id = coalesce(
+    var.prod_project_id != null && trimspace(var.prod_project_id) != "" ? trimspace(var.prod_project_id) : null,
+    local.gcloud_project_id != "" ? local.gcloud_project_id : null
+  )
+
+  staging_project_id = coalesce(
+    var.staging_project_id != null && trimspace(var.staging_project_id) != "" ? trimspace(var.staging_project_id) : null,
+    local.gcloud_project_id != "" ? local.gcloud_project_id : null
+  )
+
+  cicd_runner_project_id = coalesce(
+    var.cicd_runner_project_id != null && trimspace(var.cicd_runner_project_id) != "" ? trimspace(var.cicd_runner_project_id) : null,
+    local.gcloud_project_id != "" ? local.gcloud_project_id : null
+  )
+
   deploy_project_ids = {
-    prod    = var.prod_project_id
-    staging = var.staging_project_id
+    prod    = local.prod_project_id
+    staging = local.staging_project_id
   }
 
-  all_project_ids = [
-    var.cicd_runner_project_id,
-    var.prod_project_id,
-    var.staging_project_id
-  ]
+  all_project_ids = distinct([
+    local.cicd_runner_project_id,
+    local.prod_project_id,
+    local.staging_project_id
+  ])
 
 }
 
