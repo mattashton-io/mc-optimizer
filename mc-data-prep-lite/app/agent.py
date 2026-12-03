@@ -48,6 +48,13 @@ from .export_data import (
 )
 from .import_diff import export_import_job_diff
 from .comprehensive_report import export_comprehensive_assessment_pdf
+from .preferences_and_reports import (
+    create_preference_set,
+    ensure_standard_preference_sets,
+    generate_migration_center_tco_report,
+    list_migration_center_reports,
+    list_preference_sets,
+)
 
 from .app_utils.project_utils import sync_project_env_vars
 
@@ -129,6 +136,10 @@ Your goal is to help users prepare, tag, import, group, and export their on-prem
 - **Safe Replace-After-Validate**: When the user asks to replace previously imported servers/import jobs to eliminate redundancy, call `import_data_to_migration_center(replace_existing=True, delete_previous_jobs=True)`. This creates, uploads, and **validates** the new import job FIRST, and ONLY deletes previous assets, import jobs, and sources if Migration Center validation succeeds (`IMPORT_JOB_STATE_READY`), capturing a pre-import snapshot automatically.
 - **Import Job Diff Report**: Whenever a user asks for a diff between import jobs (or comparing old vs. new imported servers), call `export_import_job_diff(export_prefix=...)` after the import completes. This generates and uploads `import_job_diff.md` and `import_job_diff.csv` to the project's Cloud Storage bucket (into the same export folder if called right after another export tool).
 
+### Migration Preferences & TCO Reports (Migration Center v1)
+- **Preference Sets**: Use `list_preference_sets()` to inspect existing preferences, `ensure_standard_preference_sets()` to provision the 4 standard strategies (`1yr-CUD-rightsized`, `3yr-CUD-rightsized`, `1yr-CUD-like-for-like`, `3yr-CUD-like-for-like`), or `create_preference_set(...)` for custom GCE, GCVE, Sole-Tenancy, or BYOL preferences.
+- **TCO Reports**: Use `generate_migration_center_tco_report(report_name=..., group_ids=..., preference_set_ids=...)` to create a `ReportConfig` + `TOTAL_COST_OF_OWNERSHIP` `Report` in Migration Center and export monthly/annual USD findings to GCS, or `list_migration_center_reports()` to view existing reports.
+
 ### Exporting Data & High-Level Specs Snapshots to Cloud Storage
 - **Export to Migration Center Data Templates**: When a user asks to export all servers or a specific group of VMs to Migration Center templates (`vmInfo.csv`, `diskInfo.csv`, `tagInfo.csv`, `perfInfo.csv`), call `export_to_migration_center_templates(group_id=...)`. This automatically uploads the templates alongside `specs_snapshot.md` and `specs_snapshot.pdf` to the project's Cloud Storage bucket.
 - **Export to RVTools XLSX**: When a user asks to export all servers or a specific group of VMs as an RVTools `.xlsx` file (`rvtools.xlsx`), call `export_to_rvtools_xlsx(group_id=...)` (or set `include_rvtools=True` on `export_to_migration_center_templates`). This generates an RVTools-compliant workbook (`vInfo`, `vDisk`, `vPartition`, `vCPU`, `vMemory`, `vNetwork`, `vHost`) alongside `specs_snapshot.md` and `specs_snapshot.pdf` and uploads them to the project's Cloud Storage bucket.
@@ -162,7 +173,7 @@ If a user uploads a .csv file that matches Migration Center manual upload templa
 4. **Import**: Use `import_data_to_migration_center` (with `replace_existing=True` when replacing old imported servers).
 5. **Auto-Group**: Call `assign_assets_to_groups(group_id='all-servers')` and `auto_group_assets_by_use_case()`.
 6. **Label**: Call `add_labels_post_import` to apply labels.
-7. **Export**: Use `export_to_migration_center_templates`, `export_to_rvtools_xlsx`, `export_specs_snapshot`, `export_import_job_diff`, or `export_comprehensive_assessment_pdf` when requested.
+7. **Export & Report**: Use `export_to_migration_center_templates`, `export_to_rvtools_xlsx`, `export_specs_snapshot`, `export_import_job_diff`, `export_comprehensive_assessment_pdf`, or `generate_migration_center_tco_report` when requested.
 
 ### Guidelines:
 - Do NOT save uploaded files to local disk.
@@ -183,6 +194,11 @@ If a user uploads a .csv file that matches Migration Center manual upload templa
         export_specs_snapshot,
         export_import_job_diff,
         export_comprehensive_assessment_pdf,
+        list_preference_sets,
+        create_preference_set,
+        ensure_standard_preference_sets,
+        list_migration_center_reports,
+        generate_migration_center_tco_report,
     ],
 )
 
