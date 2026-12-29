@@ -25,6 +25,27 @@ Before you begin, ensure you have:
 - **agents-cli**: Agents CLI - Install with `uv tool install google-agents-cli`
 - **Google Cloud SDK**: For GCP services - [Install](https://cloud.google.com/sdk/docs/install)
 
+## Connecting to Google Cloud (No `.env` Required)
+
+When using **Vertex AI** (the default), you do **not** need a `.env` file or `GEMINI_API_KEY`. The agent automatically defaults to `GOOGLE_GENAI_USE_VERTEXAI=True` and `GOOGLE_CLOUD_LOCATION=global`, and resolves your target GCP project dynamically.
+
+1. **Authenticate and select your target GCP project**:
+   ```bash
+   gcloud auth login
+   gcloud auth application-default login
+   gcloud config set project <your-project-id>
+   gcloud auth application-default set-quota-project <your-project-id>
+   ```
+2. **Ensure required APIs are enabled** on the target project:
+   - Vertex AI API (`aiplatform.googleapis.com`)
+   - Migration Center API (`migrationcenter.googleapis.com`)
+   - Cloud Storage API (`storage.googleapis.com`)
+3. **Project resolution order**:
+   1. Explicit environment variables (`GCP_PROJECT_ID`, `GOOGLE_CLOUD_PROJECT`, or `CLOUDSDK_CORE_PROJECT`) — leave these unset/commented out in any local `.env` so `gcloud config` controls the active project.
+   2. Active `gcloud` CLI project (`gcloud config get-value project`).
+   3. Application Default Credentials (ADC).
+4. **Switching projects**:
+   Run `gcloud config set project <other-project-id>` (and `set-quota-project`), then restart `agents-cli playground`. Each project automatically uses its own isolated GCS bucket (`gs://<project-id>-mc-data-prep`) and writes every report run to a unique timestamped folder (`exports/<scope>-<YYYYMMDD-HHMMSS>/`).
 
 ## Quick Start
 
