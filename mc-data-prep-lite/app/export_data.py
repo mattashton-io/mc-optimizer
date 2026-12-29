@@ -1682,17 +1682,17 @@ class _SimpleVectorPDF:
             self.cmds.append(
                 f"{fill_rgb[0]:.3f} {fill_rgb[1]:.3f} {fill_rgb[2]:.3f} rg "
                 f"{stroke_rgb[0]:.3f} {stroke_rgb[1]:.3f} {stroke_rgb[2]:.3f} RG "
-                f"{x:.2f} {y:.2f} {w:.2f} {h:.2f} B"
+                f"{x:.2f} {y:.2f} {w:.2f} {h:.2f} re B"
             )
         elif fill_rgb:
             self.cmds.append(
                 f"{fill_rgb[0]:.3f} {fill_rgb[1]:.3f} {fill_rgb[2]:.3f} rg "
-                f"{x:.2f} {y:.2f} {w:.2f} {h:.2f} f"
+                f"{x:.2f} {y:.2f} {w:.2f} {h:.2f} re f"
             )
         elif stroke_rgb:
             self.cmds.append(
                 f"{stroke_rgb[0]:.3f} {stroke_rgb[1]:.3f} {stroke_rgb[2]:.3f} RG "
-                f"{x:.2f} {y:.2f} {w:.2f} {h:.2f} S"
+                f"{x:.2f} {y:.2f} {w:.2f} {h:.2f} re S"
             )
         self.cmds.append("Q")
 

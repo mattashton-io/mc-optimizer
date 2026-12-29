@@ -274,15 +274,24 @@ class _ExecutiveVectorPDF:
         value_suffix: str = "",
         decimals: int = 0,
     ) -> float:
-        self.text(x, y_top + 10, title, size=10.0, bold=True, rgb=_NAVY)
-        curr_y = y_top + 18
+        if title:
+            self.text(x, y_top + 10, title, size=10.0, bold=True, rgb=_NAVY)
+            curr_y = y_top + 18
+        else:
+            curr_y = y_top + 6
         max_v = max((v for _, v, _ in items), default=1.0)
         if max_v <= 0:
             max_v = 1.0
         bar_max_w = max(40.0, w - label_w - 102.0)
+        max_label_chars = max(18, int((label_w - 8) / 4.2))
 
         for label, val, color in items:
-            self.text(x + 2, curr_y + 9.5, label[:30], size=7.8, rgb=_DARK_TXT)
+            lbl_txt = (
+                label
+                if len(label) <= max_label_chars
+                else label[: max_label_chars - 3].rstrip() + "..."
+            )
+            self.text(x + 2, curr_y + 9.5, lbl_txt, size=7.8, rgb=_DARK_TXT)
             self.rect(x + label_w, curr_y + 1.5, bar_max_w, 9.5, fill_rgb=_SOFT_GRAY)
             fill_w = max(2.0, (val / max_v) * bar_max_w) if val > 0 else 0.0
             if fill_w > 0:
@@ -320,23 +329,33 @@ class _ExecutiveVectorPDF:
         label_w: float = 148.0,
         unit: str = "",
         decimals: int = 0,
+        pct_mode: str = "share",
     ) -> float:
         self.text(x, y_top + 10, title, size=10.0, bold=True, rgb=_NAVY)
-        # Legend right-aligned
-        lx = x + w - 185
-        self.rect(lx, y_top + 2, 8, 8, fill_rgb=color_a)
-        self.text(lx + 11, y_top + 9.5, legend_a, size=7.5, bold=True, rgb=_DARK_TXT)
-        self.rect(lx + 95, y_top + 2, 8, 8, fill_rgb=color_b)
-        self.text(lx + 106, y_top + 9.5, legend_b, size=7.5, bold=True, rgb=_DARK_TXT)
+        # Legend on its own sub-row so it never overlaps long titles
+        lx = x + 2
+        ly = y_top + 23
+        self.rect(lx, ly - 7, 8, 8, fill_rgb=color_a)
+        self.text(lx + 11, ly, legend_a, size=7.5, bold=True, rgb=_DARK_TXT)
+        lx2 = lx + max(72.0, len(legend_a) * 4.8 + 24.0)
+        self.rect(lx2, ly - 7, 8, 8, fill_rgb=color_b)
+        self.text(lx2 + 11, ly, legend_b, size=7.5, bold=True, rgb=_DARK_TXT)
 
-        curr_y = y_top + 20
+        curr_y = y_top + 32
         max_v = max((max(a, b) for _, a, b in groups), default=1.0)
         if max_v <= 0:
             max_v = 1.0
-        bar_max_w = max(40.0, w - label_w - 115.0)
+        max_a = max((a for _, a, _ in groups), default=1.0) or 1.0
+        bar_max_w = max(40.0, w - label_w - 134.0)
+        max_label_chars = max(18, int((label_w - 8) / 4.3))
 
         for label, va, vb in groups:
-            self.text(x + 2, curr_y + 11, label[:28], size=7.8, bold=True, rgb=_DARK_TXT)
+            lbl_txt = (
+                label
+                if len(label) <= max_label_chars
+                else label[: max_label_chars - 3].rstrip() + "..."
+            )
+            self.text(x + 2, curr_y + 11, lbl_txt, size=7.8, bold=True, rgb=_DARK_TXT)
             # Bar A
             self.rect(x + label_w, curr_y + 1, bar_max_w, 6.5, fill_rgb=_SOFT_GRAY)
             wa = max(1.5, (va / max_v) * bar_max_w) if va > 0 else 0.0
@@ -360,12 +379,21 @@ class _ExecutiveVectorPDF:
                 size=7.3,
                 rgb=_NAVY,
             )
-            tot = va + vb
-            pct_a = (va / tot * 100.0) if tot > 0 else 0.0
+            if pct_mode == "utilization":
+                fleet_pct = (va / max_a * 100.0) if max_a > 0 else 0.0
+                if vb > 0 and va > 0:
+                    used_pct = vb / va * 100.0
+                    sub_txt = f"({fleet_pct:.1f}% Fleet | {used_pct:.0f}% Used)"
+                else:
+                    sub_txt = f"({fleet_pct:.1f}% of Fleet | N/A Used)"
+            else:
+                tot = va + vb
+                pct_a = (va / tot * 100.0) if tot > 0 else 0.0
+                sub_txt = f"({pct_a:.0f}% {legend_a.strip()[:8]})"
             self.text(
                 x + label_w + bar_max_w + 6,
                 curr_y + 15.5,
-                f"({pct_a:.0f}% {legend_a[:6]})",
+                sub_txt,
                 size=6.8,
                 rgb=_MUTED_TXT,
             )
@@ -398,22 +426,32 @@ class _ExecutiveVectorPDF:
             tot = sum(vals)
             self.text(x + 2, curr_y + 10.5, row_label, size=7.9, bold=True, rgb=_DARK_TXT)
             cx = x + label_w
-            for val, scol in zip(vals, series_colors):
-                if tot <= 0 or val <= 0:
-                    continue
-                seg_w = (val / tot) * bar_w
-                self.rect(cx, curr_y + 1, seg_w, 13, fill_rgb=scol)
-                pct = val / tot * 100.0
-                if seg_w >= 26:
-                    self.text(
-                        cx + 3,
-                        curr_y + 10,
-                        f"{pct:.0f}%",
-                        size=7.0,
-                        bold=True,
-                        rgb=(1.0, 1.0, 1.0),
-                    )
-                cx += seg_w
+            if tot <= 0:
+                self.rect(cx, curr_y + 1, bar_w, 13, fill_rgb=_SOFT_GRAY)
+                self.text(
+                    cx + 6,
+                    curr_y + 10,
+                    "No telemetry reported (0.0)",
+                    size=7.0,
+                    rgb=_MUTED_TXT,
+                )
+            else:
+                for val, scol in zip(vals, series_colors):
+                    if val <= 0:
+                        continue
+                    seg_w = (val / tot) * bar_w
+                    self.rect(cx, curr_y + 1, seg_w, 13, fill_rgb=scol)
+                    pct = val / tot * 100.0
+                    if seg_w >= 26:
+                        self.text(
+                            cx + 3,
+                            curr_y + 10,
+                            f"{pct:.0f}%",
+                            size=7.0,
+                            bold=True,
+                            rgb=(1.0, 1.0, 1.0),
+                        )
+                    cx += seg_w
             curr_y += 19.0
         return curr_y + 4
 
@@ -428,24 +466,31 @@ class _ExecutiveVectorPDF:
         legend_items: list[tuple[str, tuple[float, float, float]]],
     ) -> None:
         self.text(x, y_top + 10, title, size=10.0, bold=True, rgb=_NAVY)
-        # Legend row
+        # Wrapped legend rows so items never clip off the right page edge
         lx = x + 2
         ly = y_top + 23
+        max_lx = x + w - 4
         for lname, lcol in legend_items:
-            self.circle(lx + 4, ly - 3, 3.8, fill_rgb=lcol)
-            self.text(lx + 11, ly, lname, size=7.3, rgb=_DARK_TXT)
-            lx += max(82.0, len(lname) * 4.6 + 18.0)
+            item_w = max(84.0, len(lname) * 4.4 + 22.0)
+            if lx + item_w > max_lx and lx > x + 2:
+                lx = x + 2
+                ly += 12.5
+            self.circle(lx + 4, ly - 3, 3.6, fill_rgb=lcol)
+            self.text(lx + 11, ly, lname, size=7.2, rgb=_DARK_TXT)
+            lx += item_w
 
         plot_x = x + 46
-        plot_y = y_top + 34
+        plot_y = ly + 13
         plot_w = w - 62
-        plot_h = h - 62
+        plot_h = max(120.0, (y_top + h) - plot_y - 28)
 
         # Plot background
         self.rect(plot_x, plot_y, plot_w, plot_h, fill_rgb=(0.985, 0.99, 1.0), stroke_rgb=_BORDER)
 
-        max_x = 34.0
-        max_y_log = math.log2(280.0)  # log2 scale for RAM (1 GiB .. 256 GiB)
+        max_cores = max((p["cores"] for p in points), default=32.0)
+        max_x = max(34.0, float(math.ceil((max_cores + 4.0) / 8.0) * 8.0))
+        max_ram = max((p["mem_gib"] for p in points), default=256.0)
+        max_y_log = math.log2(max(280.0, max_ram * 1.15))
 
         def map_x(vcpu: float) -> float:
             return plot_x + (min(max_x, max(0.0, vcpu)) / max_x) * plot_w
@@ -456,13 +501,21 @@ class _ExecutiveVectorPDF:
             return plot_y + plot_h - (min(1.0, max(0.0, frac)) * plot_h)
 
         # Horizontal gridlines (RAM log2 ticks)
-        for ram_tick in [2, 4, 8, 16, 32, 64, 128, 256]:
+        ram_ticks = [2, 4, 8, 16, 32, 64, 128, 256]
+        if max_ram > 280:
+            ram_ticks.append(512)
+        for ram_tick in ram_ticks:
             gy = map_y(float(ram_tick))
             self.line(plot_x, gy, plot_x + plot_w, gy, rgb=(0.86, 0.90, 0.94), dashed=True)
             self.text(x + 6, gy + 2.5, f"{ram_tick:>3}G", size=7.0, rgb=_MUTED_TXT)
 
         # Vertical gridlines (vCPU ticks)
-        for cpu_tick in [0, 4, 8, 12, 16, 24, 32]:
+        cpu_ticks = [0, 4, 8, 12, 16, 24, 32]
+        t = 40
+        while t <= max_x:
+            cpu_ticks.append(t)
+            t += 8
+        for cpu_tick in cpu_ticks:
             gx = map_x(float(cpu_tick))
             self.line(gx, plot_y, gx, plot_y + plot_h, rgb=(0.86, 0.90, 0.94), dashed=True)
             self.text(gx - 5, plot_y + plot_h + 11, f"{cpu_tick}", size=7.0, rgb=_MUTED_TXT)
@@ -478,6 +531,7 @@ class _ExecutiveVectorPDF:
         self.text(x + 2, plot_y - 3, "RAM (log2)", size=6.8, bold=True, rgb=_NAVY)
 
         # Draw bubbles (largest first so smaller outliers remain visible on top)
+        placed_labels: list[tuple[float, float, float, float]] = []
         for pt in sorted(points, key=lambda p: -p["count"]):
             px = map_x(pt["cores"])
             py = map_y(pt["mem_gib"])
@@ -491,8 +545,29 @@ class _ExecutiveVectorPDF:
                 line_w=0.8,
             )
             if pt.get("label"):
-                lbl_x = min(plot_x + plot_w - 95, px + radius + 3)
-                self.text(lbl_x, py + 2.5, pt["label"], size=6.7, bold=True, rgb=_NAVY)
+                est_w = len(pt["label"]) * 3.9 + 4.0
+                lbl_x = px + radius + 3
+                if lbl_x + est_w > plot_x + plot_w - 2:
+                    lbl_x = max(plot_x + 2, px - radius - est_w - 3)
+                lbl_y = py + 2.5
+                # Avoid vertical/horizontal overlap with previously placed labels
+                for _ in range(5):
+                    collides = any(
+                        not (
+                            lbl_x + est_w < ox1
+                            or lbl_x > ox2
+                            or lbl_y + 4 < oy1
+                            or lbl_y - 7 > oy2
+                        )
+                        for ox1, oy1, ox2, oy2 in placed_labels
+                    )
+                    if not collides:
+                        break
+                    lbl_y += 10.0
+                    if lbl_y > plot_y + plot_h - 4:
+                        lbl_y = max(plot_y + 9, py - 10.0)
+                placed_labels.append((lbl_x, lbl_y - 7, lbl_x + est_w, lbl_y + 3))
+                self.text(lbl_x, lbl_y, pt["label"], size=6.6, bold=True, rgb=_NAVY)
 
     def add_footers(self, project_id: str, generated_at: str) -> None:
         total_pages = len(self.pages)
@@ -713,7 +788,27 @@ def _analyze_fleet_for_report(
                 elif us == 0:
                     zero_used_disks += 1
 
-    # Host topology
+    # Detect source platform dynamically from asset labels or cluster names
+    platform_counts: Counter[str] = Counter()
+    for a in raw_assets:
+        lbls = dict(getattr(a, "labels", {}) or {})
+        sp = str(lbls.get("source_platform", "")).strip().lower()
+        if sp:
+            platform_counts[sp] += 1
+    if platform_counts:
+        top_sp = platform_counts.most_common(1)[0][0]
+        if "vmware" in top_sp or "vsphere" in top_sp or "avs" in top_sp:
+            source_platform = "VMware"
+        elif "hyper" in top_sp or "scvmm" in top_sp:
+            source_platform = "Hyper-V (SCVMM)"
+        else:
+            source_platform = top_sp.upper()
+    elif any("avs" in (r.cluster or "").lower() or "gcve" in (r.cluster or "").lower() for r in records):
+        source_platform = "VMware"
+    else:
+        source_platform = "On-Premises"
+
+    # Host / cluster topology
     host_counts = Counter(r.cluster or r.host for r in records)
     core_hosts = {h: c for h, c in host_counts.items() if c >= 10}
     mid_hosts = {h: c for h, c in host_counts.items() if 4 <= c < 10}
@@ -727,7 +822,11 @@ def _analyze_fleet_for_report(
     unknown_linux_recs = [
         r
         for r in records
-        if r.os_family == "Linux" and r.os_name.strip().lower() in ("unknown", "other", "other (64 bit)")
+        if r.os_family == "Linux"
+        and (
+            "unknown" in r.os_name.strip().lower()
+            or r.os_name.strip().lower() in ("other", "other (64 bit)", "other linux (64 bit)")
+        )
     ]
     eol_server_recs = [
         r
@@ -814,25 +913,48 @@ def _analyze_fleet_for_report(
         if mega_sum["alloc_tib"] > 0
         else 0.0
     )
+    rest_used_pct = (
+        (rest_sum["used_tib"] / rest_sum["alloc_tib"] * 100.0)
+        if rest_sum["alloc_tib"] > 0
+        else 0.0
+    )
+    has_used_telemetry = base["used_tib"]["total"] > 0
+    top_hm = high_mem_64[0] if high_mem_64 else None
+    top_hm_desc = (
+        f"peaking at {top_hm.memory_gib:.0f} GiB on {top_hm.machine_id}"
+        if top_hm
+        else "no VMs >=64 GiB"
+    )
+    off_cpu_pct = (off_sum["cpus"] / max(1, base["cpu"]["total"]) * 100.0)
+    off_vm_pct = (off_sum["count"] / max(1, total_vms) * 100.0)
+    ws_vm_pct = (ws_sum["count"] / max(1, total_vms) * 100.0)
+    edge_host_pct = (len(edge_hosts) / max(1, len(host_counts)) * 100.0)
+    sample_id_range = (
+        f"{records[0].machine_id}..{records[-1].machine_id}" if records else "N/A"
+    )
 
     discovery_questions = [
         {
             "num": 1,
             "priority": "P0 - TCO CRITICAL",
             "color": _CORAL,
-            "title": "Mega-Storage VMs (>10 TiB) & Object Storage Offload Strategy",
+            "title": f"Mega-Storage VMs (>10 TiB) & Object Storage Offload ({mega_sum['count']:,} VMs)",
             "evidence": (
                 f"{mega_sum['count']:,} VMs ({mega_sum['count']/max(1,total_vms)*100:.1f}% of fleet) account for "
-                f"{mega_sum['alloc_tib']:,.1f} TiB ({mega_pct_storage:.1f}% of all provisioned storage), "
-                f"yet only {mega_sum['used_tib']:,.1f} TiB ({mega_used_pct:.1f}%) is actually used across 64 TiB + 48-56 TiB thin VHDX disks."
+                f"{mega_sum['alloc_tib']:,.1f} TiB ({mega_pct_storage:.1f}% of all provisioned storage)"
+                + (
+                    f", with {mega_sum['used_tib']:,.1f} TiB ({mega_used_pct:.1f}%) used."
+                    if has_used_telemetry
+                    else "; no used-storage telemetry is currently populated (0.0 TiB reported)."
+                )
             ),
             "question": (
-                "What workloads run on these 500 ultra-high-storage VMs (e.g., school CCTV/video NVRs, backups, or file archives), "
-                "what are their retention/compliance policies, and can cold/video data be tiered to Cloud Storage or remain on-prem?"
+                f"What workloads run on these {mega_sum['count']:,} high-storage VMs (e.g., file shares, backups, media/archives, or databases), "
+                "what is their actual used capacity, and can cold data tier to Cloud Storage or NetApp Volumes?"
             ),
             "impact": (
-                "Lift-and-shifting 48.2 PiB of provisioned block storage dominates TCO. Right-sizing to used capacity (8.8 PiB) or "
-                "offloading to Cloud Storage (Nearline/Coldline/Archive) or NetApp Volumes can reduce storage spend by 70-90%."
+                f"Lift-and-shifting {mega_sum['alloc_tib']:,.1f} TiB of provisioned block storage significantly impacts TCO. "
+                "Right-sizing to actual used capacity or offloading cold data to Cloud Storage can cut storage spend by 50-80%."
             ),
         },
         {
@@ -841,55 +963,69 @@ def _analyze_fleet_for_report(
             "color": _CORAL,
             "title": "Desktop Workstations / VDI Scope (Windows 10 & Windows 11)",
             "evidence": (
-                f"{ws_sum['count']:,} VMs ({ws_sum['count']/max(1,total_vms)*100:.1f}% of fleet) run client OS: "
+                f"{ws_sum['count']:,} VMs ({ws_vm_pct:.1f}% of fleet) run client OS: "
                 f"{len(win11_recs):,} Windows 11 ({sum(1 for r in win11_recs if r.power_state_rvtools=='poweredOn'):,} Running) and "
-                f"{len(win10_recs):,} Windows 10 ({win10_stopped:,} / {win10_stopped/max(1,len(win10_recs))*100:.0f}% already Stopped)."
+                f"{len(win10_recs):,} Windows 10 ({win10_stopped:,} Stopped)."
             ),
             "question": (
-                "Should these 1,374 Windows 10/11 workstations be excluded from GCE server migration scope, retired (502 stopped Win10 VMs), "
-                "or transitioned to ChromeOS / VDI (Citrix/Omnissa on GCP or Sole-Tenant Windows client licensing)?"
+                (
+                    f"Should these {ws_sum['count']:,} Windows 10/11 workstations be excluded from GCE server scope, retired, "
+                    "or transitioned to VDI (Citrix/Omnissa on GCP or Sole-Tenant Windows client licensing)?"
+                )
+                if ws_sum["count"] > 0
+                else (
+                    "Are any VDI or desktop workloads hosted outside this inventory (e.g., separate Horizon/Citrix pools) "
+                    "that should be evaluated separately from this server migration scope?"
+                )
             ),
             "impact": (
-                "Windows client OS requires specific Microsoft VDI/Sole-Tenant licensing on public cloud. Separating VDI & retiring "
-                "legacy Win10 VMs dramatically narrows server migration scope and licensing risk."
+                "Windows client OS requires dedicated VDI/Sole-Tenant licensing on public cloud. Confirming whether VDI is "
+                "in or out of scope prevents unexpected Microsoft licensing and architecture rework."
             ),
         },
         {
             "num": 3,
             "priority": "P0 - QUICK-WIN SAVINGS",
             "color": _CORAL,
-            "title": "Decommissioning 1,130 Powered-Off VMs & 15 Zero-Disk Ghost VMs",
+            "title": f"Decommissioning Stopped VMs ({off_sum['count']:,}) & Storage Hygiene",
             "evidence": (
-                f"{off_sum['count']:,} VMs ({off_sum['count']/max(1,total_vms)*100:.1f}% of fleet) are Stopped/Suspended "
+                f"{off_sum['count']:,} VMs ({off_vm_pct:.1f}% of fleet) are Stopped/Suspended "
                 f"({off_sum['cpus']:,} vCPUs, {off_sum['mem_tib']:.2f} TiB RAM, {off_sum['alloc_tib']:,.1f} TiB disk), "
-                f"plus {len(zero_disk_recs)} VMs with 0 GiB disk and {zero_used_disks} disks reporting 0 GiB used."
+                f"plus {len(zero_disk_recs)} zero-disk VMs and {zero_used_disks:,} disks reporting 0 GiB used."
             ),
             "question": (
-                "Which of the 1,130 powered-off VMs are seasonal/academic-calendar, DR standby, or legal-hold archives versus "
-                "abandoned servers that can be permanently decommissioned prior to cloud migration?"
+                (
+                    f"Which of the {off_sum['count']:,} powered-off VMs are DR standby or archival versus abandoned servers "
+                    "that can be permanently decommissioned prior to cloud migration?"
+                )
+                if off_sum["count"] > 0
+                else (
+                    "All 100% of imported VMs show ACTIVE power state -- are there idle, test/dev, or decommissionable "
+                    "servers in this fleet that can be retired before Wave 1?"
+                )
             ),
             "impact": (
-                "Retiring inactive VMs before Wave 1 immediately eliminates up to 30.7% of VM count, 24.3% of vCPUs, and "
-                "2,859 TiB of storage from migration effort and ongoing cloud spend."
+                f"Retiring inactive or redundant VMs before Wave 1 eliminates unnecessary migration effort, licensing, "
+                f"and ongoing cloud spend (currently {off_vm_pct:.1f}% stopped / {off_cpu_pct:.1f}% vCPUs)."
             ),
         },
         {
             "num": 4,
             "priority": "P0 - ARCHITECTURE & WAN",
             "color": _AMBER,
-            "title": "Distributed School-Site Edge Hosts vs. Core Datacenter Topology",
+            "title": f"{source_platform} Host / Cluster Density & Target Landing Topology",
             "evidence": (
-                f"Inventory spans {len(host_counts):,} Hyper-V hosts: {len(core_hosts)} core datacenter hosts (>=10 VMs, "
-                f"{sum(core_hosts.values()):,} VMs), {len(mid_hosts)} mid-density hosts (4-9 VMs), and {len(edge_hosts)} "
-                f"edge/site hosts (1-3 VMs, {sum(edge_hosts.values()):,} VMs), including {branch_sum['count']} standardized 1.45 TiB branch servers."
+                f"Inventory spans {len(host_counts):,} {source_platform} hosts/clusters: {len(core_hosts)} core (>=10 VMs, "
+                f"{sum(core_hosts.values()):,} VMs), {len(mid_hosts)} mid-density (4-9 VMs, {sum(mid_hosts.values()):,} VMs), "
+                f"and {len(edge_hosts)} low-density (1-3 VMs, {sum(edge_hosts.values()):,} VMs)."
             ),
             "question": (
-                "Are the 836 low-density hosts physically deployed across individual school sites, and which local services "
-                "(DHCP, DNS, Print, AD/DC, CCTV NVR, SCCM) require local survivability versus centralization to GCP?"
+                f"Do these {len(host_counts):,} clusters represent distinct security zones, applications, or physical sites, "
+                "and which workloads require GCVE (VMware Engine) lift-and-shift versus native GCE modernization?"
             ),
             "impact": (
-                "Determines Cloud Interconnect / SD-WAN bandwidth sizing (especially video ingest from ~500 sites), latency "
-                "tolerances, and whether distributed sites consolidate to GCP or use hybrid edge."
+                "Determines Cloud Interconnect bandwidth sizing, VPC/Shared VPC segmentation, and optimal split between "
+                "GCVE rapid exit and native GCE / Sole-Tenant landing zones."
             ),
         },
         {
@@ -898,35 +1034,38 @@ def _analyze_fleet_for_report(
             "color": _AMBER,
             "title": "Database Engines, SQL Server BYOL & High-Memory Workloads",
             "evidence": (
-                f"{db_sum['count']} high-spec DB/enterprise candidates ({db_sum['active']} Running), {himem_sum['count']} High-Memory VMs "
-                f"(>=32 GiB; {len(high_mem_64)} >=64 GiB, peaking at 256 GiB on VM-03101 & 11.8 TiB FixedSize on VM-02350), "
-                f"and {len(vms_fixed)} VMs using FixedSize disks."
+                f"{db_sum['count']:,} high-spec DB/enterprise candidates ({db_sum['active']:,} Running), {himem_sum['count']:,} High-Memory VMs "
+                f"(>=32 GiB; {len(high_mem_64):,} >=64 GiB, {top_hm_desc}), and {len(vms_fixed):,} VMs using FixedSize disks."
             ),
             "question": (
-                "Which high-memory and FixedSize-disk VMs run Microsoft SQL Server (Standard vs. Enterprise), Oracle, or ERP databases, "
-                "do you hold Software Assurance for BYOL, and which candidates can modernize to Cloud SQL or AlloyDB?"
+                "Which high-memory VMs run Microsoft SQL Server (Standard vs. Enterprise), Oracle, or ERP databases, "
+                "do you hold Software Assurance for BYOL, and which can modernize to Cloud SQL or AlloyDB?"
             ),
             "impact": (
-                "SQL Server licensing often exceeds raw compute cost on GCP. Confirming edition, SA/BYOL eligibility, Sole-Tenant "
-                "density, or managed Cloud SQL migration drives major TCO and ops savings."
+                "SQL Server & Oracle licensing often exceeds raw compute cost on GCP. Confirming edition, SA/BYOL eligibility, "
+                "Sole-Tenant density, or managed Cloud SQL migration drives major TCO and ops savings."
             ),
         },
         {
             "num": 6,
             "priority": "P1 - RISK & SECURITY",
             "color": _AMBER,
-            "title": "End-of-Life (EOL) OS, 32-Bit Servers & Jan 2027 Win 2016 Cliff",
+            "title": f"End-of-Life (EOL) OS ({len(eol_server_recs):,}), 32-Bit Servers & Jan 2027 Win 2016 Cliff",
             "evidence": (
-                f"{len(eol_server_recs)} EOL Server VMs (incl. {len(bit32_recs)} running 32-bit Windows Server 2008 Enterprise: "
-                f"{', '.join(r.machine_id for r in bit32_recs[:5])}), {len(win10_recs)} EOL Win10 VMs, and "
-                f"{win2016_sum['count']} Windows Server 2016 VMs hitting Extended Support end on Jan 12, 2027."
+                f"{len(eol_server_recs):,} EOL Server VMs (incl. {len(bit32_recs):,} 32-bit OS VMs"
+                + (
+                    f": {', '.join(r.machine_id for r in bit32_recs[:4])}"
+                    if bit32_recs
+                    else ""
+                )
+                + f"), {len(win10_recs):,} EOL Win10 VMs, and {win2016_sum['count']:,} Win Server 2016 VMs hitting Ext. Support end Jan 12, 2027."
             ),
             "question": (
-                "What applications depend on the 160 EOL servers (especially the five 32-bit Server 2008 VMs) and 122 Server 2016 VMs, "
-                "and is the preference in-place OS upgrade, application replatforming, or temporary ESU/isolation?"
+                f"What applications depend on the {len(eol_server_recs):,} EOL servers (incl. {len(bit32_recs):,} 32-bit VMs) "
+                f"and {win2016_sum['count']:,} Server 2016 VMs, and is the preference in-place upgrade, replatforming, or GCVE/ESU?"
             ),
             "impact": (
-                "32-bit Windows Server 2008 cannot run natively on standard 64-bit GCE without migration/modernization or GCVE. "
+                "32-bit Windows Server 2008 cannot run natively on standard 64-bit GCE without modernization or GCVE. "
                 "Planning OS upgrades ahead of Jan 2027 avoids security exposure and ESU surcharges."
             ),
         },
@@ -934,37 +1073,41 @@ def _analyze_fleet_for_report(
             "num": 7,
             "priority": "P1 - COMPATIBILITY",
             "color": _BLUE,
-            "title": "304 Unidentified 'Unknown' Linux/UNIX VMs & 84 GiB Appliances",
+            "title": f"Unidentified 'Unknown' Linux/UNIX VMs ({len(unknown_linux_recs):,}) & Virtual Appliances",
             "evidence": (
-                f"{len(unknown_linux_recs)} of {group_summaries['linux-and-appliances']['count']} Linux/UNIX VMs report "
-                f"OsName='Unknown', including {len(appliances_84g)} unusual 10-vCPU / 84 GiB RAM / 2.5 GiB disk appliances "
-                f"({', '.join(r.machine_id for r in appliances_84g[:3])})."
+                f"{len(unknown_linux_recs):,} of {group_summaries['linux-and-appliances']['count']:,} Linux/UNIX VMs report "
+                f"unknown/generic OS names"
+                + (
+                    f", including {len(appliances_84g)} high-RAM/low-disk appliances ({', '.join(r.machine_id for r in appliances_84g[:3])})."
+                    if appliances_84g
+                    else ", plus Photon OS / appliance workloads requiring OS verification."
+                )
             ),
             "question": (
-                "What specific Linux distributions/kernel versions and third-party virtual appliances (firewalls, load balancers, "
-                "monitoring/NAC) make up these 304 Unknown VMs, and do vendors offer GCP Marketplace images?"
+                f"What specific Linux distributions/kernel versions and third-party virtual appliances (firewalls, load balancers, "
+                f"monitoring) make up these {len(unknown_linux_recs):,} Unknown Linux VMs, and do vendors offer GCP Marketplace images?"
             ),
             "impact": (
-                "Unknown guest OS distributions block automated Migrate to VMs (M4CE) driver injection and RHEL/SLES subscription "
-                "pricing; virtual appliances are often better replaced with native GCP Cloud Armor/Load Balancing."
+                "Unknown guest OS distributions block automated Migrate to VMs (M4CE) driver injection and RHEL/SLES "
+                "subscription pricing; appliances are often better replaced with native GCP services."
             ),
         },
         {
             "num": 8,
             "priority": "P1 - MIGRATION BLOCKER",
             "color": _BLUE,
-            "title": "Hyper-V Differencing Disks (Active Checkpoints) Consolidation",
+            "title": "Virtual Disk Provisioning, Snapshots & Pre-Migration Hygiene",
             "evidence": (
-                f"{disk_type_counts.get('Differencing', 0):,} Differencing VHDX disks detected across {len(vms_differencing):,} VMs "
-                f"(out of {sum(disk_type_counts.values()):,} total disks)."
+                f"{disk_type_counts.get('Differencing', 0):,} Differencing disks across {len(vms_differencing):,} VMs, "
+                f"{zero_size_disks:,} zero-size disks, and {zero_used_disks:,} of {sum(disk_type_counts.values()):,} disks lacking used-space telemetry."
             ),
             "question": (
-                "Are these 159 VMs with Differencing disks using active Hyper-V checkpoints/backup snapshots or linked-clone VDI "
-                "parent images, and can checkpoints be merged safely prior to replication cutover?"
+                "Are any VMs running active VMware/Hyper-V snapshots, RDMs, shared VMDKs (e.g., WSFC/Oracle RAC), "
+                "or thin-provisioned disks whose actual used capacity can be exported prior to cutover?"
             ),
             "impact": (
-                "Active Hyper-V differencing chains cause replication failures, data drift, and I/O degradation during migration; "
-                "consolidating checkpoints is a mandatory pre-migration hygiene step."
+                "Active snapshot chains and shared disks block or degrade replication during migration; capturing actual "
+                "used disk space prevents over-allocating GCP Persistent Disk / Hyperdisk capacity."
             ),
         },
         {
@@ -973,12 +1116,12 @@ def _analyze_fleet_for_report(
             "color": _TEAL,
             "title": "Zero Performance Telemetry & Agentless Utilization Collection",
             "evidence": (
-                "Export contains 0 performance telemetry rows (perfInfo.csv empty); all sizing currently relies solely on "
-                "static allocated vCPUs (22,685) and RAM (41.19 TiB)."
+                f"Export contains 0 performance telemetry rows (perfInfo.csv empty); all sizing currently relies solely on "
+                f"static allocated vCPUs ({int(base['cpu']['total']):,}) and RAM ({base['mem_tib']['total']:,.2f} TiB)."
             ),
             "question": (
-                "Can we deploy the agentless Google Cloud Migration Center Discovery Client (or collect SCVMM/PerfMon metrics) "
-                "for 14-30 days to capture P95 CPU, memory, IOPS, and network throughput?"
+                f"Can we deploy the agentless Google Cloud Migration Center Discovery Client (or collect {source_platform} performance "
+                "metrics) for 14-30 days to capture P95 CPU, memory, IOPS, and network throughput?"
             ),
             "impact": (
                 "On-prem VMs are typically over-provisioned by 30-50%. Adding P95 utilization data unlocks accurate rightsizing, "
@@ -989,28 +1132,34 @@ def _analyze_fleet_for_report(
             "num": 10,
             "priority": "P1 - WAVE PLANNING",
             "color": _TEAL,
-            "title": "Application Mapping, Dependencies & Academic Calendar Cutovers",
+            "title": "Application Mapping, Dependencies & Cutover Blackout Windows",
             "evidence": (
-                "Hostnames (SERVER-00001..03686) and IP addresses are redacted in the current export, preventing automated "
-                "application grouping, network dependency mapping, and Tier-0 criticality tagging."
+                f"Anonymized/standardized IDs ({sample_id_range}) and missing network dependency telemetry limit automated "
+                "application grouping, east-west traffic mapping, and Tier-0 criticality tagging."
             ),
             "question": (
-                "Can you share an unredacted CMDB/application mapping (SIS, ERP, Payroll, Identity, Testing) along with RTO/RPO "
-                "requirements and school-year blackout windows (enrollment, state testing, fiscal close)?"
+                "Can you share a CMDB/application-to-VM mapping (ERP, Identity, DBs, Citizen/Core Apps) along with RTO/RPO "
+                "requirements and organizational blackout windows (fiscal close, peak events)?"
             ),
             "impact": (
                 "Enables accurate move-group wave sequencing so tightly coupled app/DB tiers migrate together with minimal "
-                "cross-cloud latency and zero disruption to school operations."
+                "cross-cloud latency and zero unplanned operational disruption."
             ),
         },
     ]
 
     return {
         "base": base,
+        "source_platform": source_platform,
         "group_summaries": group_summaries,
         "primary_summaries": primary_summaries,
         "mega_sum": mega_sum,
         "rest_sum": rest_sum,
+        "mega_pct_storage": mega_pct_storage,
+        "mega_used_pct": mega_used_pct,
+        "rest_used_pct": rest_used_pct,
+        "has_used_telemetry": has_used_telemetry,
+        "edge_host_pct": edge_host_pct,
         "zero_disk_count": len(zero_disk_recs),
         "zero_used_disks": zero_used_disks,
         "zero_size_disks": zero_size_disks,
@@ -1041,11 +1190,11 @@ def _analyze_fleet_for_report(
 
 def _os_lifecycle_color(os_name: str) -> tuple[float, float, float]:
     low = os_name.lower()
-    if any(k in low for k in ("2008", "2012", "windows 10", "centos linux 8", "centos 8")):
+    if any(k in low for k in ("2008", "2012", "windows 10", "centos linux 8", "centos 8", "centos 7", "rhel 7", "red hat enterprise linux 7")):
         return _CORAL
     if "2016" in low:
         return _AMBER
-    if low in ("unknown", "other", "other (64 bit)", "other linux (64 bit)"):
+    if "unknown" in low or low in ("other", "other (64 bit)", "other linux (64 bit)"):
         return _SLATE
     if "windows 11" in low:
         return _PURPLE
@@ -1081,6 +1230,7 @@ def build_comprehensive_assessment_pdf(
     # =========================================================================
     # PAGE 1: EXECUTIVE COVER, KPI DASHBOARD, KEY FINDINGS & DONUT CHARTS
     # =========================================================================
+    src_plat = data["source_platform"]
     pdf.rect(0, 0, 612, 68, fill_rgb=_NAVY)
     pdf.rect(0, 65, 612, 3, fill_rgb=_BLUE)
     pdf.text(
@@ -1094,20 +1244,21 @@ def build_comprehensive_assessment_pdf(
     pdf.text(
         28,
         44,
-        f"Project: {project_id}  |  Location: {location}  |  Source: Hyper-V (SCVMM)  |  Generated: {now_str}",
+        f"Project: {project_id}  |  Location: {location}  |  Source: {src_plat}  |  Generated: {now_str}",
         size=8.3,
         rgb=(0.82, 0.90, 0.98),
     )
     pdf.text(
         28,
         57,
-        f"Scope: All Imported Servers ({total_vms:,} VMs, {data['total_hosts']:,} Hosts, 13 Migration Center Groups, 0 Source Redundancy)",
+        f"Scope: All Imported Servers ({total_vms:,} VMs, {data['total_hosts']:,} Hosts/Clusters, 13 Use-Case Groups)",
         size=7.8,
         rgb=(0.68, 0.82, 0.96),
     )
 
     # 6 Executive KPI Cards (2 rows x 3 cols)
     used_pct = (ut["total"] / at["total"] * 100.0) if at["total"] > 0 else 0.0
+    used_str = f"Used: {ut['total']:,.1f} TiB ({used_pct:.1f}%)" if data["has_used_telemetry"] else "Used: N/A (0.0)"
     kpi_cards = [
         (
             "TOTAL SERVERS / VMS",
@@ -1124,25 +1275,25 @@ def build_comprehensive_assessment_pdf(
         (
             "MEMORY FOOTPRINT",
             f"{mt['total']:,.2f} TiB",
-            f"{mg['total']:,.1f} GiB | Avg: {mg['mean']:.1f} GiB | Max: {mg['max']:.0f} GiB",
+            f"{mg['total']:,.0f} GiB | Avg {mg['mean']:.1f}G | Max {mg['max']:.0f}G",
             _PURPLE,
         ),
         (
             "PROVISIONED STORAGE",
             f"{at['total']:,.1f} TiB",
-            f"{at['total']/1024:.2f} PiB | Used: {ut['total']:,.1f} TiB ({used_pct:.1f}%)",
+            f"{at['total']/1024:.2f} PiB | {used_str}",
             _CORAL,
         ),
         (
             "OS & LIFECYCLE RISK",
             f"{gs['eol-legacy-os']['count']:,} EOL VMs",
-            f"{data['eol_server_count']} EOL Servers (5x 32-bit) | {gs['near-eol-win2016']['count']} Win2016",
+            f"{data['eol_server_count']} EOL ({len(data['bit32_recs'])}x 32-bit) | {gs['near-eol-win2016']['count']} Win16",
             _AMBER,
         ),
         (
-            "HYPER-V HOST FOOTPRINT",
-            f"{data['total_hosts']:,} Hosts",
-            f"54 Core DC ({data['core_hosts_vms']:,} VMs) | {data['edge_hosts_count']} Edge Sites",
+            f"{src_plat.upper()} CLUSTER FOOTPRINT",
+            f"{data['total_hosts']:,} Clusters",
+            f"{data['core_hosts_count']} Core ({data['core_hosts_vms']:,} VMs) | {data['edge_hosts_count']} Low-Density",
             _GREEN,
         ),
     ]
@@ -1153,9 +1304,9 @@ def build_comprehensive_assessment_pdf(
         cy = 78 + row * 62
         pdf.rect(cx, cy, 178, 54, fill_rgb=_LIGHT_BG, stroke_rgb=_BORDER)
         pdf.rect(cx, cy, 4, 54, fill_rgb=accent)
-        pdf.text(cx + 10, cy + 14, ktitle, size=7.1, bold=True, rgb=_MUTED_TXT)
+        pdf.text(cx + 10, cy + 14, ktitle[:30], size=7.0, bold=True, rgb=_MUTED_TXT)
         pdf.text(cx + 10, cy + 32, kval, size=13.0, bold=True, rgb=_NAVY)
-        pdf.text(cx + 10, cy + 46, ksub[:38], size=6.9, rgb=_DARK_TXT)
+        pdf.text(cx + 10, cy + 46, ksub[:46], size=6.7, rgb=_DARK_TXT)
 
     # Executive Key Findings Box
     pdf.rect(28, 206, 556, 176, fill_rgb=(0.985, 0.992, 1.0), stroke_rgb=_BORDER)
@@ -1172,42 +1323,59 @@ def build_comprehensive_assessment_pdf(
     mega_s = data["mega_sum"]
     off_s = gs["powered-off-decommission-candidates"]
     ws_s = gs["workstations-vdi"]
+    mega_pct_s = data["mega_pct_storage"]
+    ws_pct_s = ws_s["count"] / max(1, total_vms) * 100.0
+    off_pct_s = off_s["count"] / max(1, total_vms) * 100.0
+    win10_stop_pct = data["win10_stopped"] / max(1, data["win10_count"]) * 100.0
     findings = [
         (
-            "1. Extreme Storage Concentration (97.5%): ",
-            f"Just {mega_s['count']:,} Mega-Storage VMs (>10 TiB each) hold {mega_s['alloc_tib']:,.1f} TiB allocated "
-            f"({mega_s['used_tib']:,.1f} TiB / {mega_s['used_tib']/max(1e-9,mega_s['alloc_tib'])*100:.1f}% used). Offloading NVR/archive storage is the #1 TCO lever.",
+            f"1. Storage Concentration ({mega_pct_s:.1f}%): ",
+            f"{mega_s['count']:,} Mega-Storage VMs (>10 TiB) hold {mega_s['alloc_tib']:,.1f} TiB allocated"
+            + (
+                f" ({mega_s['used_tib']:,.1f} TiB / {data['mega_used_pct']:.1f}% used)."
+                if data["has_used_telemetry"]
+                else " (no used-storage telemetry reported; validate actual utilization)."
+            ),
         ),
         (
-            "2. High Desktop / VDI Mix (37.3%): ",
-            f"{ws_s['count']:,} VMs run Windows 11 ({data['win11_count']:,}) or Windows 10 ({data['win10_count']:,}, of which "
-            f"{data['win10_stopped']:,} / 86% are Stopped) -- separate VDI/ChromeOS strategy & retire Win10.",
+            f"2. Desktop / VDI Mix ({ws_pct_s:.1f}%): ",
+            (
+                f"{ws_s['count']:,} VMs run Win11 ({data['win11_count']:,}) or Win10 ({data['win10_count']:,}, {win10_stop_pct:.0f}% stopped) -- separate VDI scope."
+                if ws_s["count"] > 0
+                else "0 client OS VMs detected in this export -- fleet is 100% server/appliance workloads."
+            ),
         ),
         (
-            "3. Immediate Powered-Off Quick Win (30.7%): ",
-            f"{off_s['count']:,} VMs are Stopped ({off_s['cpus']:,} vCPUs, {off_s['mem_tib']:.2f} TiB RAM, {off_s['alloc_tib']:,.1f} TiB disk) "
-            f"plus {data['zero_disk_count']} zero-disk ghost VMs -- major pre-migration decommissioning opportunity.",
+            f"3. Powered-Off Inventory ({off_pct_s:.1f}%): ",
+            (
+                f"{off_s['count']:,} VMs are Stopped ({off_s['cpus']:,} vCPUs, {off_s['mem_tib']:.2f} TiB RAM) plus {data['zero_disk_count']} zero-disk ghost VMs."
+                if off_s["count"] > 0
+                else f"All {total_vms:,} VMs report ACTIVE state (0 stopped, {data['zero_disk_count']} zero-disk) -- capture 14-30d telemetry to find idle VMs."
+            ),
         ),
         (
-            "4. OS Modernization & Migration Hygiene: ",
-            f"{data['eol_server_count']} EOL servers (incl. {len(data['bit32_recs'])}x 32-bit Server 2008), {gs['near-eol-win2016']['count']} Win2016 VMs "
-            f"(Ext. Support ends Jan 12, 2027), {data['unknown_linux_count']} Unknown Linux VMs, and {data['vms_differencing_count']} VMs with Differencing disks.",
+            "4. OS Modernization & Hygiene: ",
+            f"{data['eol_server_count']} EOL servers ({len(data['bit32_recs'])}x 32-bit), {gs['near-eol-win2016']['count']} Win2016 (EOS Jan 2027), "
+            f"{data['unknown_linux_count']} Unknown Linux, {data['vms_differencing_count']} Differencing-disk VMs.",
         ),
         (
-            "5. Distributed School-Site Edge Footprint: ",
-            f"{data['edge_hosts_count']} of {data['total_hosts']:,} Hyper-V hosts run 1-3 VMs each ({data['edge_hosts_vms']:,} VMs, incl. "
-            f"{gs['branch-edge-site-servers']['count']} identical 1.45 TiB branch servers) -- evaluate WAN/Interconnect & local survivability.",
+            f"5. {src_plat} Cluster Topology: ",
+            f"{data['core_hosts_count']} of {data['total_hosts']:,} clusters host >=10 VMs ({data['core_hosts_vms']:,} VMs); "
+            f"{data['mid_hosts_count']} mid-density ({data['mid_hosts_vms']:,} VMs); {data['edge_hosts_count']} low-density ({data['edge_hosts_vms']:,} VMs).",
         ),
     ]
     fy = 238
     for lead, body in findings:
-        pdf.text(36, fy, lead, size=7.8, bold=True, rgb=_NAVY)
+        pdf.text(36, fy, lead, size=7.7, bold=True, rgb=_NAVY)
+        lead_w = len(lead) * 4.15 + 4
+        avail_w = 576 - (36 + lead_w)
+        max_c = max(44, int(avail_w / 3.95))
         next_y = pdf.wrapped_text(
-            36 + len(lead) * 4.05,
+            36 + lead_w,
             fy,
             body,
-            max_chars=max(48, 108 - len(lead)),
-            size=7.6,
+            max_chars=max_c,
+            size=7.5,
             leading=10.0,
             rgb=_DARK_TXT,
             max_lines=2,
@@ -1365,8 +1533,8 @@ def build_comprehensive_assessment_pdf(
     pdf.wrapped_text(
         38,
         y + 24,
-        f"All resource dimensions are strongly right-skewed: Memory skew = {mg['skew']:+.2f} (max 256 GiB vs median 8 GiB) and "
-        f"Allocated Storage mean ({ag['mean']:,.0f} GiB) is {ag['mean']/max(1.0, ag['median']):.0f}x higher than median ({ag['median']:,.0f} GiB) due to the {mega_s['count']} mega-storage VMs.",
+        f"All resource dimensions are strongly right-skewed: Memory skew = {mg['skew']:+.2f} (max {mg['max']:.0f} GiB vs median {mg['median']:.0f} GiB) and "
+        f"Allocated Storage mean ({ag['mean']:,.0f} GiB) is {ag['mean']/max(1.0, ag['median']):.1f}x higher than median ({ag['median']:,.0f} GiB) due to the {mega_s['count']} mega-storage VMs.",
         max_chars=112,
         size=7.4,
         leading=9.8,
@@ -1401,7 +1569,7 @@ def build_comprehensive_assessment_pdf(
     pdf.text(28, y, "Complete Migration Center Group Inventory Summary", size=10.0, bold=True, rgb=_NAVY)
     y += 8
     pdf.rect(28, y, 556, 16, fill_rgb=_NAVY)
-    gcols = [32, 178, 224, 272, 322, 376, 440, 504]
+    gcols = [32, 198, 240, 284, 330, 382, 444, 506]
     ghdrs = ["Group ID", "VMs", "Active", "Stopped", "vCPUs", "RAM TiB", "Alloc TiB", "Used TiB"]
     for cx, ht in zip(gcols, ghdrs):
         pdf.text(cx, y + 11, ht, size=7.5, bold=True, rgb=(1.0, 1.0, 1.0))
@@ -1413,7 +1581,7 @@ def build_comprehensive_assessment_pdf(
         bg = (0.90, 0.94, 0.99) if ri == 0 else (_LIGHT_BG if ri % 2 == 1 else (1.0, 1.0, 1.0))
         pdf.rect(28, y, 556, 15.0, fill_rgb=bg, stroke_rgb=_BORDER)
         vals = [
-            gid[:31],
+            gid[:38],
             f"{gdat['count']:,}",
             f"{gdat['active']:,}",
             f"{gdat['stopped']:,}",
@@ -1487,18 +1655,18 @@ def build_comprehensive_assessment_pdf(
     pdf.new_page()
     pdf.draw_page_header(
         "3. Storage Concentration, Disk Hygiene & Compute-vs-Memory Topology",
-        "Identifying the 48.2 PiB Storage Outlier, Hyper-V Checkpoint Risks & Hardware Archetype Clusters",
+        f"Provisioned Storage Concentration ({at['total']:,.1f} TiB), Disk Hygiene & Hardware Archetype Clusters",
     )
 
-    y = 62
+    y = 60
     rest_s = data["rest_sum"]
     y = pdf.draw_grouped_bar_chart(
         28,
         y,
         556,
-        "Storage Concentration: Mega-Storage (500 VMs) vs. Rest of Fleet (3,186 VMs) in TiB",
+        f"Storage Concentration: Mega-Storage ({mega_s['count']:,} VMs) vs. Rest of Fleet ({rest_s['count']:,} VMs) in TiB",
         [
-            (f"Mega-Storage ({mega_s['count']} VMs)", mega_s["alloc_tib"], mega_s["used_tib"]),
+            (f"Mega-Storage ({mega_s['count']:,} VMs)", mega_s["alloc_tib"], mega_s["used_tib"]),
             (f"Rest of Fleet ({rest_s['count']:,} VMs)", rest_s["alloc_tib"], rest_s["used_tib"]),
             (f"Total Fleet ({total_vms:,} VMs)", at["total"], ut["total"]),
         ],
@@ -1509,31 +1677,42 @@ def build_comprehensive_assessment_pdf(
         label_w=148,
         unit=" TiB",
         decimals=1,
+        pct_mode="utilization",
     )
 
     # Storage TCO Highlight Box
-    pdf.rect(28, y + 2, 556, 44, fill_rgb=(0.99, 0.94, 0.94), stroke_rgb=_CORAL, line_w=0.8)
-    pdf.rect(28, y + 2, 4, 44, fill_rgb=_CORAL)
-    pdf.text(38, y + 15, "Critical Storage Finding:", size=8.3, bold=True, rgb=_CORAL)
+    pdf.rect(28, y + 2, 556, 42, fill_rgb=(0.99, 0.94, 0.94), stroke_rgb=_CORAL, line_w=0.8)
+    pdf.rect(28, y + 2, 4, 42, fill_rgb=_CORAL)
+    pdf.text(38, y + 14, "Critical Storage Finding:", size=8.3, bold=True, rgb=_CORAL)
+    if data["has_used_telemetry"]:
+        stor_finding = (
+            f"{mega_s['count']:,} Mega-Storage VMs represent {data['mega_pct_storage']:.1f}% of provisioned storage ({mega_s['alloc_tib']:,.1f} TiB) "
+            f"at {data['mega_used_pct']:.1f}% utilization ({mega_s['used_tib']:,.1f} TiB used). The other {rest_s['count']:,} VMs total "
+            f"{rest_s['alloc_tib']:,.1f} TiB allocated ({rest_s['used_tib']:,.1f} TiB / {data['rest_used_pct']:.1f}% used)."
+        )
+    else:
+        stor_finding = (
+            f"{mega_s['count']:,} Mega-Storage VMs (>10 TiB) hold {mega_s['alloc_tib']:,.1f} TiB ({data['mega_pct_storage']:.1f}% of provisioned storage); "
+            f"remaining {rest_s['count']:,} VMs hold {rest_s['alloc_tib']:,.1f} TiB ({100.0 - data['mega_pct_storage']:.1f}%). "
+            "Used-space telemetry is 0.0 TiB -- validate actual usage before sizing disks."
+        )
     pdf.wrapped_text(
         38,
-        y + 26,
-        f"500 Mega-Storage VMs represent 97.5% of provisioned storage ({mega_s['alloc_tib']:,.1f} TiB) at just 18.3% actual utilization "
-        f"({mega_s['used_tib']:,.1f} TiB used). The other {rest_s['count']:,} VMs total only {rest_s['alloc_tib']:,.1f} TiB allocated "
-        f"({rest_s['used_tib']:,.1f} TiB / 56.2% used). Separating Mega-Storage from standard GCE block pricing is essential.",
+        y + 25,
+        stor_finding,
         max_chars=112,
-        size=7.4,
-        leading=9.6,
+        size=7.3,
+        leading=9.5,
         rgb=_DARK_TXT,
         max_lines=2,
     )
 
     # Disk Provisioning Types & Hygiene
-    y += 58
+    y += 54
     dtc = data["disk_type_counts"]
     tot_disks = max(1, sum(dtc.values()))
     disk_bars = [
-        (f"DynamicallyExpanding", float(dtc.get("DynamicallyExpanding", 0)), _BLUE),
+        ("DynamicallyExpanding", float(dtc.get("DynamicallyExpanding", 0)), _BLUE),
         (f"FixedSize ({data['vms_fixed_count']} VMs - DB/Perf)", float(dtc.get("FixedSize", 0)), _TEAL),
         (f"Differencing ({data['vms_differencing_count']} VMs - Checkpoints)", float(dtc.get("Differencing", 0)), _AMBER),
     ]
@@ -1548,30 +1727,36 @@ def build_comprehensive_assessment_pdf(
         f"Virtual Disk Provisioning Types ({tot_disks:,} Total Disks) & Pre-Migration Hygiene",
         disk_bars,
         total_for_pct=float(tot_disks),
-        label_w=172,
-        row_h=16.0,
+        label_w=192,
+        row_h=15.5,
     )
     pdf.rect(28, y + 2, 556, 26, fill_rgb=_LIGHT_BG, stroke_rgb=_BORDER)
-    pdf.text(
+    anomalies_txt = (
+        f"Storage Anomalies: {data['zero_disk_count']} Zero-Disk VMs | "
+        f"{data['zero_size_disks']} Zero-Size Disk(s) | "
+        f"{data['zero_used_disks']:,} Disks Reporting 0 GiB Used | "
+        f"{data['vms_differencing_count']} VMs w/ Checkpoints"
+    )
+    pdf.wrapped_text(
         36,
-        y + 18,
-        f"Storage Anomalies:  {data['zero_disk_count']} Zero-Disk Ghost VMs  |  "
-        f"{data['zero_size_disks']} Zero-Size Disk(s) (VM-02202/DISK-02)  |  "
-        f"{data['zero_used_disks']} Non-Zero Disks Reporting 0 GiB Used  |  "
-        f"{data['vms_differencing_count']} VMs with Hyper-V Checkpoints",
-        size=7.3,
+        y + 13,
+        anomalies_txt,
+        max_chars=106,
+        size=7.2,
+        leading=9.2,
         bold=True,
         rgb=_NAVY,
+        max_lines=2,
     )
 
     # 2D Compute vs Memory Bubble/Scatter Plot
-    y += 40
+    y += 38
     legend_scatter = [(c, data["cat_colors"][c]) for c in cat_order]
     pdf.draw_bubble_scatter_plot(
         28,
         y,
         556,
-        348,
+        326,
         "Compute vs. Memory Workload Archetype Map (Bubble Size = VM Count; RAM on Log2 Scale)",
         data["scatter_points"],
         legend_scatter,
@@ -1583,7 +1768,7 @@ def build_comprehensive_assessment_pdf(
     pdf.new_page()
     pdf.draw_page_header(
         "4. OS Support Lifecycle, Enterprise High-Spec Workloads & Host Topology",
-        "End-of-Life Remediation Scope, 32-Bit Blockers, High-Memory DB Candidates & 1,014-Host Density Profile",
+        f"End-of-Life Remediation Scope, 32-Bit Blockers, High-Memory DB Candidates & {data['total_hosts']:,}-Cluster Density Profile",
     )
 
     y = 60
@@ -1599,7 +1784,7 @@ def build_comprehensive_assessment_pdf(
         pdf.text(lx + 9, y + 9, lname, size=6.8, rgb=_DARK_TXT)
         lx += len(lname) * 3.8 + 16
     y = pdf.draw_horizontal_bar_chart(
-        28, y + 12, 556, "", os_items, total_for_pct=total_vms, label_w=172, row_h=15.0
+        28, y + 12, 556, "", os_items, total_for_pct=total_vms, label_w=192, row_h=15.0
     )
 
     # Two Side-by-Side Tables: Left = OS Lifecycle Risk + 32-bit; Right = Top High-Memory Enterprise VMs
@@ -1609,42 +1794,63 @@ def build_comprehensive_assessment_pdf(
     pdf.rect(28, y + 7, 266, 15, fill_rgb=_NAVY)
     pdf.text(33, y + 17.5, "Lifecycle Tier", size=7.4, bold=True, rgb=(1.0, 1.0, 1.0))
     pdf.text(196, y + 17.5, "VMs", size=7.4, bold=True, rgb=(1.0, 1.0, 1.0))
-    pdf.text(242, y + 17.5, "Action", size=7.4, bold=True, rgb=(1.0, 1.0, 1.0))
+    pdf.text(236, y + 17.5, "Action", size=7.4, bold=True, rgb=(1.0, 1.0, 1.0))
 
     ly = y + 22
+    supported_srv = max(
+        0,
+        total_vms
+        - gs["eol-legacy-os"]["count"]
+        - gs["near-eol-win2016"]["count"]
+        - data["win11_count"]
+        - data["unknown_linux_count"],
+    )
     eol_rows = [
-        ("EOL Server OS (2008/2012/CentOS8)", f"{data['eol_server_count']:,}", "Upgrade/ESU", _CORAL),
-        ("  incl. 32-Bit Win2008 Enterprise", f"{len(data['bit32_recs'])}", "Replatform!", _CORAL),
+        ("EOL Server OS (2008/2012/CentOS/RHEL7)", f"{data['eol_server_count']:,}", "Upgrade/ESU", _CORAL),
+        ("  incl. 32-Bit OS Servers", f"{len(data['bit32_recs'])}", "Replatform!", _CORAL),
         ("EOL Desktop OS (Windows 10)", f"{data['win10_count']:,}", "Retire/VDI", _CORAL),
         ("Near-EOL Win2016 (Jan 12, 2027)", f"{gs['near-eol-win2016']['count']:,}", "Upgrade Wave", _AMBER),
         ("Unidentified Linux ('Unknown')", f"{data['unknown_linux_count']:,}", "OS Discovery", _SLATE),
-        ("Supported Server (2019/2022/RHEL8)", f"{total_vms - gs['eol-legacy-os']['count'] - gs['near-eol-win2016']['count'] - data['win11_count'] - data['unknown_linux_count']:,}", "Lift & Shift", _TEAL),
+        ("Supported Server (2019/2022/RHEL8+)", f"{supported_srv:,}", "Lift & Shift", _TEAL),
         ("Windows 11 Desktops (VDI)", f"{data['win11_count']:,}", "VDI Scope", _PURPLE),
     ]
     for ri, (lt, lc, la, lcol) in enumerate(eol_rows):
         bg = _LIGHT_BG if ri % 2 == 0 else (1.0, 1.0, 1.0)
         pdf.rect(28, ly, 266, 15.5, fill_rgb=bg, stroke_rgb=_BORDER)
         pdf.rect(28, ly, 3, 15.5, fill_rgb=lcol)
-        pdf.text(35, ly + 10.5, lt, size=7.1, bold=(ri in (0, 1, 3)))
+        pdf.text(35, ly + 10.5, lt, size=7.0, bold=(ri in (0, 1, 3)))
         pdf.text(196, ly + 10.5, lc, size=7.2, bold=True, rgb=lcol)
-        pdf.text(236, ly + 10.5, la, size=7.0, rgb=_DARK_TXT)
+        pdf.text(234, ly + 10.5, la, size=6.9, rgb=_DARK_TXT)
         ly += 15.5
 
-    # 32-bit callout below left table
-    pdf.rect(28, ly + 6, 266, 36, fill_rgb=(0.99, 0.94, 0.94), stroke_rgb=_CORAL)
-    pdf.text(34, ly + 18, "5 Running 32-Bit Windows Server 2008 VMs:", size=7.3, bold=True, rgb=_CORAL)
+    # 32-bit callout below left table (wrapped cleanly inside 266pt box)
+    pdf.rect(28, ly + 6, 266, 38, fill_rgb=(0.99, 0.94, 0.94), stroke_rgb=_CORAL)
     pdf.text(
         34,
-        ly + 31,
-        ", ".join(r.machine_id for r in data["bit32_recs"][:6]) or "None",
-        size=7.2,
+        ly + 17,
+        f"{len(data['bit32_recs'])} 32-Bit OS VMs (Replatform / GCVE):",
+        size=7.3,
+        bold=True,
+        rgb=_CORAL,
+    )
+    bit32_list = ", ".join(r.machine_id for r in data["bit32_recs"][:10])
+    if len(data["bit32_recs"]) > 10:
+        bit32_list += f" (+{len(data['bit32_recs']) - 10} more)"
+    pdf.wrapped_text(
+        34,
+        ly + 28,
+        bit32_list or "None",
+        max_chars=52,
+        size=6.9,
+        leading=9.2,
         rgb=_DARK_TXT,
+        max_lines=2,
     )
 
     # Right table (x=306, w=278): Top 9 High-Memory Enterprise VMs
     pdf.text(306, y, "Top High-Memory Enterprise / DB Candidates (>=64 GiB)", size=9.2, bold=True, rgb=_NAVY)
     pdf.rect(306, y + 7, 278, 15, fill_rgb=_NAVY)
-    rcols = [310, 360, 388, 424, 472, 548]
+    rcols = [310, 360, 386, 420, 464, 554]
     for cx, ht in zip(rcols, ["VM ID", "CPU", "RAM", "Disk", "OS", "State"]):
         pdf.text(cx, y + 17.5, ht, size=7.3, bold=True, rgb=(1.0, 1.0, 1.0))
 
@@ -1653,9 +1859,14 @@ def build_comprehensive_assessment_pdf(
         bg = _LIGHT_BG if ri % 2 == 0 else (1.0, 1.0, 1.0)
         pdf.rect(306, ry, 278, 15.5, fill_rgb=bg, stroke_rgb=_BORDER)
         os_short = (
-            hm.os_name.replace("Windows Server ", "Win ")
+            hm.os_name.replace("Microsoft ", "")
+            .replace("Windows Server ", "Win ")
+            .replace("Red Hat Enterprise Linux ", "RHEL ")
+            .replace("Oracle Linux ", "Oracle ")
+            .replace(" (64-bit)", "")
+            .replace(" (32-bit)", " 32b")
             .replace("Datacenter", "DC")
-            .replace("Standard", "Std")[:16]
+            .replace("Standard", "Std")[:21]
         )
         disk_str = (
             f"{hm.total_disk_allocated_gib/1024:.1f}T"
@@ -1663,37 +1874,38 @@ def build_comprehensive_assessment_pdf(
             else f"{hm.total_disk_allocated_gib:.0f}G"
         )
         st_str = "Run" if hm.power_state_rvtools == "poweredOn" else "Off"
-        vals = [hm.machine_id, str(hm.cores), f"{hm.memory_gib:.0f}G", disk_str, os_short, st_str]
+        vals = [hm.machine_id[:12], str(hm.cores), f"{hm.memory_gib:.0f}G", disk_str, os_short, st_str]
         for ci, (cx, vt) in enumerate(zip(rcols, vals)):
-            pdf.text(cx, ry + 10.5, vt, size=7.1, bold=(ci in (0, 2)))
+            pdf.text(cx, ry + 10.5, vt, size=7.0, bold=(ci in (0, 2)))
         ry += 15.5
 
-    # Section 10: Hyper-V Host Density Topology
-    y_host = max(ly + 52, ry + 18)
+    # Section 10: Host / Cluster Density Topology
+    y_host = max(ly + 54, ry + 18)
     host_bars = [
-        (f"Core Datacenter Hosts (>=10 VMs/host: {data['core_hosts_count']} hosts)", float(data["core_hosts_vms"]), _BLUE),
-        (f"Mid-Density Hosts (4-9 VMs/host: {data['mid_hosts_count']} hosts)", float(data["mid_hosts_vms"]), _TEAL),
-        (f"Edge / School-Site Hosts (1-3 VMs/host: {data['edge_hosts_count']} hosts)", float(data["edge_hosts_vms"]), _PURPLE),
+        (f"Core Clusters (>=10 VMs: {data['core_hosts_count']} clusters)", float(data["core_hosts_vms"]), _BLUE),
+        (f"Mid-Density (4-9 VMs: {data['mid_hosts_count']} clusters)", float(data["mid_hosts_vms"]), _TEAL),
+        (f"Low-Density (1-3 VMs: {data['edge_hosts_count']} clusters)", float(data["edge_hosts_vms"]), _PURPLE),
     ]
     y_host = pdf.draw_horizontal_bar_chart(
         28,
         y_host,
         556,
-        f"Hyper-V SCVMM Host Density Topology ({data['total_hosts']:,} Unique Hosts -> {total_vms:,} VMs)",
+        f"{src_plat} Host / Cluster Density Topology ({data['total_hosts']:,} Unique Hosts/Clusters -> {total_vms:,} VMs)",
         host_bars,
         total_for_pct=total_vms,
-        label_w=236,
+        label_w=218,
         row_h=17.5,
     )
     pdf.rect(28, y_host + 4, 556, 46, fill_rgb=_LIGHT_BG, stroke_rgb=_BORDER)
     pdf.rect(28, y_host + 4, 4, 46, fill_rgb=_PURPLE)
     pdf.text(38, y_host + 17, "Topology & Consolidation Takeaway:", size=8.2, bold=True, rgb=_NAVY)
+    core_pct = data["core_hosts_vms"] / max(1, total_vms) * 100.0
     pdf.wrapped_text(
         38,
         y_host + 29,
-        f"82.4% of physical Hyper-V hosts ({data['edge_hosts_count']:,} of {data['total_hosts']:,}) host just 1-3 VMs each "
-        f"(typically 1 Mega-Storage NVR VM + 1 standardized 1.45 TiB Branch Server + 1 workstation per site), while 54 core datacenter "
-        f"hosts run {data['core_hosts_vms']:,} VMs (up to 61 VMs/host). Evaluate WAN latency & Cloud Interconnect before centralizing edge sites.",
+        f"{data['core_hosts_count']:,} of {data['total_hosts']:,} {src_plat} hosts/clusters run >=10 VMs each, concentrating "
+        f"{data['core_hosts_vms']:,} VMs ({core_pct:.1f}% of fleet). {data['mid_hosts_count']} mid-density clusters hold "
+        f"{data['mid_hosts_vms']:,} VMs and {data['edge_hosts_count']} low-density clusters hold {data['edge_hosts_vms']:,} VMs.",
         max_chars=112,
         size=7.4,
         leading=9.8,
@@ -1780,14 +1992,14 @@ def build_comprehensive_assessment_pdf(
         rgb=(1.0, 1.0, 1.0),
     )
     steps = [
-        "Week 1: Review Q1-Q4 with customer (confirm Mega-Storage/NVR offload, VDI/Win10 exclusion, & 1,130 stopped VM retirement) -> re-run TCO per Migration Center group.",
-        "Week 2: Deploy agentless Migration Center Discovery Client (14-30d perf capture) + inspect 304 Unknown Linux VMs & SQL Server edition/SA licensing.",
-        "Week 3-4: Merge Hyper-V Differencing checkpoints (159 VMs), map Tier-0 app dependencies & cutover blackouts, and finalize Wave 1 Pilot + Win2016/EOL upgrade plan.",
+        f"Week 1: Review Q1-Q5 ({mega_s['count']:,} Mega-Storage VMs, GCVE vs. GCE landing zones, DB/SQL BYOL) and refine TCO.",
+        f"Week 2: Deploy Discovery Client (14-30d perf capture) + identify {data['unknown_linux_count']:,} Unknown Linux VMs and used disk space.",
+        f"Week 3-4: Plan OS remediation ({data['eol_server_count']} EOL + {gs['near-eol-win2016']['count']} Win2016), map app dependencies, and lock Wave 1 Pilot.",
     ]
     sy = ny + 29
     for st in steps:
-        pdf.text(36, sy, f"- {st}", size=7.1, rgb=_DARK_TXT)
-        sy += 12.5
+        pdf.text(36, sy, f"- {st}", size=7.0, rgb=_DARK_TXT)
+        sy += 13.0
 
     pdf.add_footers(project_id=project_id, generated_at=now_str)
     return pdf.to_bytes()
@@ -1814,7 +2026,7 @@ def build_comprehensive_assessment_markdown(
         f"- **Project**: `{project_id}` (`{location}`)",
         f"- **Generated At**: `{now_str}`",
         f"- **Total Servers / VMs**: **{base['total_vms']:,}** ({gs['powered-on-servers']['count']:,} Active / {gs['powered-off-decommission-candidates']['count']:,} Stopped)",
-        f"- **Hyper-V Hosts**: **{data['total_hosts']:,}** ({data['core_hosts_count']} Core DC / {data['mid_hosts_count']} Mid / {data['edge_hosts_count']} Edge Sites)",
+        f"- **{data['source_platform']} Hosts / Clusters**: **{data['total_hosts']:,}** ({data['core_hosts_count']} Core / {data['mid_hosts_count']} Mid / {data['edge_hosts_count']} Low-Density)",
         f"- **Compute / Memory / Storage**: **{int(base['cpu']['total']):,} vCPUs** | **{base['mem_tib']['total']:,.2f} TiB RAM** | **{base['alloc_tib']['total']:,.2f} TiB Allocated** ({base['used_tib']['total']:,.2f} TiB Used)",
         "",
         "---",
