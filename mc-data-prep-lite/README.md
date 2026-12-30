@@ -29,22 +29,39 @@ Before you begin, ensure you have:
 
 When using **Vertex AI** (the default), you do **not** need a `.env` file or `GEMINI_API_KEY`. The agent automatically defaults to `GOOGLE_GENAI_USE_VERTEXAI=True` and `GOOGLE_CLOUD_LOCATION=global`, and resolves your target GCP project dynamically.
 
-1. **Authenticate and select your target GCP project**:
+1. **Authenticate and select your target GCP project** (include the `drive.file` scope so generated reports automatically upload to the authenticated GCP user's Google Drive):
    ```bash
    gcloud auth login
-   gcloud auth application-default login
+   gcloud auth application-default login \
+     --scopes="https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/drive.file"
    gcloud config set project <your-project-id>
    gcloud auth application-default set-quota-project <your-project-id>
    ```
 2. **Ensure required APIs are enabled** on the target project:
+   ```bash
+   gcloud services enable \
+     aiplatform.googleapis.com \
+     migrationcenter.googleapis.com \
+     storage.googleapis.com \
+     drive.googleapis.com \
+     --project=<your-project-id>
+   ```
    - Vertex AI API (`aiplatform.googleapis.com`)
    - Migration Center API (`migrationcenter.googleapis.com`)
    - Cloud Storage API (`storage.googleapis.com`)
-3. **Project resolution order**:
+   - Google Drive API (`drive.googleapis.com`) — required for automatic report uploads to the authenticated user's Google Drive.
+3. **Automatic Google Drive Report Delivery**:
+   - All report tools (`export_comprehensive_assessment_pdf`, `generate_migration_center_tco_report`, `export_specs_snapshot`, `export_import_job_diff`) **automatically upload** generated reports (PDF, Markdown, CSV) to the authenticated GCP user's Google Drive alongside Cloud Storage.
+   - **Optional environment variables**:
+     - `AUTO_UPLOAD_TO_DRIVE=true` (default; set to `false` to disable automatic Drive uploads).
+     - `GOOGLE_DRIVE_FOLDER_ID=<folder-id>` (optional; pin uploads to a specific My Drive or Shared Drive folder—supports `supportsAllDrives=true`).
+   - **Argolis / Cloud Identity note**: Your GCP user account must have Google Drive enabled/licensed in its Google Workspace org. If Drive scope is missing, uploads skip gracefully and still succeed to Cloud Storage.
+   - **Remote deployments (Agent Engine / Cloud Run)**: ADC resolves to the runtime service account remotely. To upload to the signed-in end user's Drive, pass the user's OAuth access token (with `drive.file` scope) in ADK session state (`tool_context.state["drive_access_token"]`).
+4. **Project resolution order**:
    1. Explicit environment variables (`GCP_PROJECT_ID`, `GOOGLE_CLOUD_PROJECT`, or `CLOUDSDK_CORE_PROJECT`) — leave these unset/commented out in any local `.env` so `gcloud config` controls the active project.
    2. Active `gcloud` CLI project (`gcloud config get-value project`).
    3. Application Default Credentials (ADC).
-4. **Switching projects**:
+5. **Switching projects**:
    Run `gcloud config set project <other-project-id>` (and `set-quota-project`), then restart `agents-cli playground`. Each project automatically uses its own isolated GCS bucket (`gs://<project-id>-mc-data-prep`) and writes every report run to a unique timestamped folder (`exports/<scope>-<YYYYMMDD-HHMMSS>/`).
 
 ## Quick Start
