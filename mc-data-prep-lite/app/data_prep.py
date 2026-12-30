@@ -178,6 +178,10 @@ def _default_rvtools_cell_value(
         return "False"
     if col_name == "Powerstate":
         return "poweredOn"
+    if col_name == "HT Active":
+        return "False"
+    if col_name == "Sockets":
+        return "1"
     return ""
 
 
@@ -968,6 +972,14 @@ def _transform_in_memory(
 
     if is_generic:
         vm_info = df_info.copy()
+        if "AllocatedProcessorCoreCount" in vm_info.columns:
+            vm_info["AllocatedProcessorCoreCount"] = (
+                vm_info["AllocatedProcessorCoreCount"]
+                .apply(clean_number)
+                .fillna(0)
+                .round()
+                .astype(int)
+            )
         if "OsName" in vm_info.columns and "OsType(optional)" not in vm_info.columns:
             vm_info["OsType(optional)"] = vm_info["OsName"].apply(map_os_type)
         if "MachineTypeLabel(optional)" not in vm_info.columns:
@@ -1040,7 +1052,7 @@ def _transform_in_memory(
         # AllocatedProcessorCoreCount
         if "CPUs" in df_info.columns:
             df_info["AllocatedProcessorCoreCount"] = (
-                df_info["CPUs"].apply(clean_number).fillna(0).astype(int)
+                df_info["CPUs"].apply(clean_number).fillna(0).round().astype(int)
             )
         else:
             df_info["AllocatedProcessorCoreCount"] = 0
@@ -1103,7 +1115,13 @@ def _transform_in_memory(
         vm_info["PrimaryIPAddress(optional)"] = ""
         vm_info["TotalDiskAllocatedGiB"] = df_info["TotalDiskAllocatedGiB"]
         vm_info["TotalDiskUsedGiB"] = df_info["TotalDiskUsedGiB"]
-        vm_info["AllocatedProcessorCoreCount"] = df_info["AllocatedProcessorCoreCount"]
+        vm_info["AllocatedProcessorCoreCount"] = (
+            df_info["AllocatedProcessorCoreCount"]
+            .apply(clean_number)
+            .fillna(0)
+            .round()
+            .astype(int)
+        )
         vm_info["MemoryGiB"] = df_info["MemoryGiB"]
         vm_info["OsName"] = df_info["OsName"]
         vm_info["OsType(optional)"] = df_info["OsName"].apply(map_os_type)

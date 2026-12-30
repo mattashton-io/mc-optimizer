@@ -667,4 +667,37 @@ async def test_process_uploaded_infrastructure_file_derives_missing_vm_column() 
     assert row_dict["VM"] == "campc1"
 
 
+def test_transform_generic_and_hyperv_coerce_core_count_to_int() -> None:
+    """Ensures AllocatedProcessorCoreCount is serialized as integer, never float strings like '8.0'."""
+    df_generic = pd.DataFrame(
+        {
+            "MachineId": ["vm-1", "vm-2", "vm-3"],
+            "MachineName": ["ARL-1", "ARL-2", "ARL-3"],
+            "AllocatedProcessorCoreCount": [8.0, 1.0, float("nan")],
+            "MemoryGiB": [23.15, 7.45, 3.54],
+            "TotalDiskAllocatedGiB": [100.0, 50.0, 50.0],
+            "TotalDiskUsedGiB": [10.0, 5.0, 5.0],
+            "OsName": ["RHEL 9", "RHEL 8", "Windows Server 2019"],
+            "IsPhysical": ["FALSE", "FALSE", "FALSE"],
+        }
+    )
+
+    res_generic = _transform_in_memory(
+        df_generic, pd.DataFrame(), "other", is_generic=True
+    )
+    csv_out = res_generic["vms"].to_csv(index=False)
+    lines = [line.split(",") for line in csv_out.strip().splitlines()]
+    core_idx = lines[0].index("AllocatedProcessorCoreCount")
+    assert [row[core_idx] for row in lines[1:]] == ["8", "1", "0"]
+
+    res_hyperv = _transform_in_memory(
+        df_generic.copy(), pd.DataFrame(), "hyperv", is_generic=False
+    )
+    csv_hv = res_hyperv["vms"].to_csv(index=False)
+    lines_hv = [line.split(",") for line in csv_hv.strip().splitlines()]
+    core_idx_hv = lines_hv[0].index("AllocatedProcessorCoreCount")
+    assert [row[core_idx_hv] for row in lines_hv[1:]] == ["8", "1", "0"]
+
+
+
 

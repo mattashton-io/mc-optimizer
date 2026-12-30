@@ -197,12 +197,21 @@ def transform_infrastructure_data() -> str:
         
         # Fill numeric columns with 0 if NaN to ensure MC validation passes
         numeric_cols = [
-            "TotalDiskAllocatedGiB", "TotalDiskUsedGiB", 
-            "AllocatedProcessorCoreCount", "MemoryGiB"
+            "TotalDiskAllocatedGiB", "TotalDiskUsedGiB", "MemoryGiB"
         ]
         for col in numeric_cols:
             if col in vms_final.columns:
                 vms_final[col] = pd.to_numeric(vms_final[col], errors='coerce').fillna(0)
+
+        # Migration Center strictly requires integer values for AllocatedProcessorCoreCount
+        # (float strings like "8.0" trigger a WARNING and default coreCount to 0).
+        if "AllocatedProcessorCoreCount" in vms_final.columns:
+            vms_final["AllocatedProcessorCoreCount"] = (
+                pd.to_numeric(vms_final["AllocatedProcessorCoreCount"], errors='coerce')
+                .fillna(0)
+                .round()
+                .astype(int)
+            )
 
         disks_final = pd.DataFrame(columns=disk_template.columns)
         for col in disks.columns:
