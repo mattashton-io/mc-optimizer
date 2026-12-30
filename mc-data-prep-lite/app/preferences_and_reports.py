@@ -9,9 +9,12 @@ from google.adk.tools import ToolContext
 from google.cloud import migrationcenter_v1
 from google.genai import types
 
+from .app_utils.drive_utils import (
+    is_auto_drive_upload_enabled,
+    try_upload_to_google_drive,
+)
 from .app_utils.gcs_utils import get_bucket_name, write_gcs_bytes
 from .app_utils.project_utils import get_project_id
-from .comprehensive_report import try_upload_to_google_drive
 
 _TARGET_PRODUCT_MAP = {
     "compute_engine": migrationcenter_v1.ComputeMigrationTargetProduct.COMPUTE_ENGINE
@@ -422,17 +425,17 @@ async def generate_migration_center_tco_report(
     group_ids: list[str] | None = None,
     preference_set_ids: list[str] | None = None,
     export_prefix: str | None = None,
-    upload_to_drive: bool = False,
+    upload_to_drive: bool | None = None,
     tool_context: ToolContext | None = None,
 ) -> str:
-    """Creates a Migration Center ReportConfig + TOTAL_COST_OF_OWNERSHIP Report, polls until SUCCEEDED, extracts monthly/annual TCO findings, and exports Markdown + CSV to Cloud Storage.
+    """Creates a Migration Center ReportConfig + TOTAL_COST_OF_OWNERSHIP Report, polls until SUCCEEDED, extracts monthly/annual TCO findings, and exports Markdown + CSV to Cloud Storage and Google Drive.
 
     Args:
         report_name: Display name / ID prefix for the ReportConfig and Report.
         group_ids: List of Migration Center group IDs to evaluate (defaults to ['powered-on-servers', 'all-servers']).
         preference_set_ids: List of PreferenceSet IDs to compare per group (defaults to PREFERENCE_SET_IDS from env).
         export_prefix: Optional GCS folder prefix inside the project bucket.
-        upload_to_drive: If True, also uploads the generated TCO summary files to Google Drive.
+        upload_to_drive: Whether to upload the generated TCO summary files to the authenticated user's Google Drive. Defaults to True (controlled by `AUTO_UPLOAD_TO_DRIVE`).
     """
     project_id, location = _resolve_project_and_location()
     if not project_id:
@@ -597,14 +600,26 @@ async def generate_migration_center_tco_report(
         return f"Report `{full_rep.name}` succeeded, but GCS upload failed: {e}\n\n{md_text}"
 
     drive_note = ""
-    if upload_to_drive:
+    if is_auto_drive_upload_enabled(upload_to_drive):
         ok_md, link_md = try_upload_to_google_drive(
-            md_text.encode("utf-8"), md_filename, mime_type="text/markdown"
+            md_text.encode("utf-8"),
+            md_filename,
+            mime_type="text/markdown",
+            tool_context=tool_context,
         )
         ok_csv, link_csv = try_upload_to_google_drive(
-            csv_text.encode("utf-8"), csv_filename, mime_type="text/csv"
+            csv_text.encode("utf-8"),
+            csv_filename,
+            mime_type="text/csv",
+            tool_context=tool_context,
         )
-        drive_note = f"- **Google Drive**: MD={link_md if ok_md else 'skipped'} | CSV={link_csv if ok_csv else 'skipped'}\n"
+        if ok_md or ok_csv:
+            drive_note = (
+                f"- **Google Drive (Markdown)**: {link_md if ok_md else 'skipped'}\n"
+                f"- **Google Drive (CSV)**: {link_csv if ok_csv else 'skipped'}\n"
+            )
+        else:
+            drive_note = f"- **Google Drive Status**: Skipped — {link_md}\n"
 
     bucket_name = get_bucket_name()
     return (

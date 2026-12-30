@@ -13,6 +13,10 @@ from google.adk.tools import ToolContext
 from google.cloud import migrationcenter_v1
 from google.genai import types
 
+from .app_utils.drive_utils import (
+    is_auto_drive_upload_enabled,
+    try_upload_to_google_drive,
+)
 from .app_utils.gcs_utils import get_bucket_name, write_gcs_bytes
 from .app_utils.project_utils import get_project_id
 from .import_data import _snapshot_asset, _snapshot_import_job
@@ -659,6 +663,7 @@ def _resolve_diff_prefix(
 
 async def export_import_job_diff(
     export_prefix: str | None = None,
+    upload_to_drive: bool | None = None,
     tool_context: ToolContext | None = None,
 ) -> str:
     """Exports a Markdown and CSV diff report comparing the previous Migration Center import job(s) and inventory against the newly imported servers, and uploads them to Cloud Storage.
@@ -784,6 +789,28 @@ async def export_import_job_diff(
     except Exception as e:
         return f"Error uploading import job diff files to Cloud Storage: {e}"
 
+    drive_note = ""
+    if is_auto_drive_upload_enabled(upload_to_drive):
+        ok_md, link_md = try_upload_to_google_drive(
+            md_content.encode("utf-8"),
+            f"{project_id}_import_job_diff.md",
+            mime_type="text/markdown",
+            tool_context=tool_context,
+        )
+        ok_csv, link_csv = try_upload_to_google_drive(
+            csv_content.encode("utf-8"),
+            f"{project_id}_import_job_diff.csv",
+            mime_type="text/csv",
+            tool_context=tool_context,
+        )
+        if ok_md or ok_csv:
+            drive_note = (
+                f"- **Google Drive (Markdown)**: {link_md if ok_md else 'skipped'}\n"
+                f"- **Google Drive (CSV)**: {link_csv if ok_csv else 'skipped'}\n"
+            )
+        else:
+            drive_note = f"- **Google Drive Status**: Skipped — {link_md}\n"
+
     bucket_name = get_bucket_name()
     cc = diff["change_counts"]
     return (
@@ -791,6 +818,7 @@ async def export_import_job_diff(
         f"- **GCS Folder**: `gs://{bucket_name}/{gcs_prefix}/`\n"
         f"- **Markdown Diff Report**: `{md_uri}`\n"
         f"- **Server-by-Server CSV Diff**: `{csv_uri}` ({len(diff['rows']):,} rows)\n"
+        f"{drive_note}"
         f"- **Changes Summary**: Added: **{cc['ADDED']:,}** | Removed: **{cc['REMOVED']:,}** | "
         f"Spec Modified: **{cc['SPEC_MODIFIED']:,}** | Metadata-Only Modified: **{cc['METADATA_ONLY_MODIFIED']:,}** | "
         f"Unchanged: **{cc['UNCHANGED']:,}**\n\n"

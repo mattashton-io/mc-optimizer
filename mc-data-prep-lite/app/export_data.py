@@ -15,6 +15,10 @@ from google.adk.tools import ToolContext
 from google.cloud import migrationcenter_v1
 from google.genai import types
 
+from .app_utils.drive_utils import (
+    is_auto_drive_upload_enabled,
+    try_upload_to_google_drive,
+)
 from .app_utils.gcs_utils import get_bucket_name, write_gcs_bytes
 from .app_utils.project_utils import get_project_id
 from .data_prep import DISK_INFO_REQUIRED_COLUMNS, validate_and_prepare_disk_info
@@ -2427,17 +2431,19 @@ async def export_to_rvtools_xlsx(
 async def export_specs_snapshot(
     group_id: str | None = None,
     export_prefix: str | None = None,
+    upload_to_drive: bool | None = None,
     tool_context: ToolContext | None = None,
 ) -> str:
-    """Generates and exports the high-level specs snapshot (specs_snapshot.md and specs_snapshot.pdf) with statistical metrics, graphs, and charts (total/avg/median/skew of CPU, memory, storage in GiB & TiB, Linux vs. Windows) to Cloud Storage.
+    """Generates and exports the high-level specs snapshot (specs_snapshot.md and specs_snapshot.pdf) with statistical metrics, graphs, and charts (total/avg/median/skew of CPU, memory, storage in GiB & TiB, Linux vs. Windows) to Cloud Storage and Google Drive.
 
     Args:
         group_id: Optional group ID or display name to filter VMs. Leave None or 'all' for all servers.
         export_prefix: Optional GCS folder prefix inside the project bucket.
+        upload_to_drive: Whether to upload the generated reports to the authenticated user's Google Drive. Defaults to True (controlled by `AUTO_UPLOAD_TO_DRIVE`).
         tool_context: The ADK tool context.
 
     Returns:
-        The full Markdown specs snapshot report and GCS URIs for both Markdown and PDF files.
+        The full Markdown specs snapshot report, GCS URIs, and Google Drive links/status.
     """
     records, project_id, location, scope_label = await fetch_vm_records(
         group_id=group_id, tool_context=tool_context
@@ -2479,10 +2485,33 @@ async def export_specs_snapshot(
     except Exception as e:
         return f"Error uploading specs snapshot to Cloud Storage: {e}"
 
+    drive_note = ""
+    if is_auto_drive_upload_enabled(upload_to_drive):
+        ok_pdf, link_pdf = try_upload_to_google_drive(
+            pdf_bytes,
+            f"{project_id}_specs_snapshot.pdf",
+            mime_type="application/pdf",
+            tool_context=tool_context,
+        )
+        ok_md, link_md = try_upload_to_google_drive(
+            md_report.encode("utf-8"),
+            f"{project_id}_specs_snapshot.md",
+            mime_type="text/markdown",
+            tool_context=tool_context,
+        )
+        if ok_pdf or ok_md:
+            drive_note = (
+                f"- **Google Drive (PDF)**: {link_pdf if ok_pdf else 'skipped'}\n"
+                f"- **Google Drive (Markdown)**: {link_md if ok_md else 'skipped'}\n"
+            )
+        else:
+            drive_note = f"- **Google Drive Status**: Skipped — {link_pdf}\n"
+
     return (
         f"### Specs Snapshot Exported to Cloud Storage\n"
         f"- **Markdown Report**: `{md_uri}`\n"
-        f"- **PDF Visual Report**: `{pdf_uri}`\n\n"
+        f"- **PDF Visual Report**: `{pdf_uri}`\n"
+        f"{drive_note}\n"
         f"{md_report}"
     )
 

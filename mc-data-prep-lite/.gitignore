@@ -210,3 +210,33 @@ agy-temp/*
 # terraform
 env.tfvars
 *env.tfvars
+*.tfstate
+*.tfstate.*
+
+# Secrets, OAuth tokens, and Google Drive / GCP credentials
+.env.*
+!.env.example
+credentials.json
+client_secret*.json
+token.json
+*token*.json
+*service-account*.json
+*service_account*.json
+application_default_credentials.json
+adc.json
+*.pem
+*.key
+*.p12
+
+# Local databases & generated reports
+*.db
+*.sqlite
+*.sqlite3
+exports/
+comprehensive_assessment_report.pdf
+comprehensive_assessment_report.md
+specs_snapshot.pdf
+specs_snapshot.md
+import_job_diff.md
+import_job_diff.csv
+RVTools_export_*.xlsx

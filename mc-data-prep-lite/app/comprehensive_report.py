@@ -18,6 +18,10 @@ from google.adk.tools import ToolContext
 from google.cloud import migrationcenter_v1
 from google.genai import types
 
+from .app_utils.drive_utils import (
+    is_auto_drive_upload_enabled,
+    try_upload_to_google_drive,
+)
 from .app_utils.gcs_utils import get_bucket_name, write_gcs_bytes
 from .app_utils.project_utils import get_project_id
 from .assign_groups import USE_CASE_GROUP_METADATA, classify_asset_use_cases
@@ -2066,74 +2070,12 @@ def build_comprehensive_assessment_markdown(
     return "\n".join(lines)
 
 
-def try_upload_to_google_drive(
-    data_bytes: bytes,
-    filename: str,
-    mime_type: str = "application/pdf",
-    folder_id: str | None = None,
-) -> tuple[bool, str]:
-    """Attempts to upload a file to the user's Google Drive using ADC if Drive OAuth scope is authorized."""
-    try:
-        creds, _ = google.auth.default(
-            scopes=["https://www.googleapis.com/auth/drive.file"]
-        )
-        auth_req = google.auth.transport.requests.Request()
-        creds.refresh(auth_req)
-        token = creds.token
-    except Exception as e:
-        return (
-            False,
-            f"Google Drive OAuth scope not authorized in current ADC ({e}). "
-            "Run `gcloud auth application-default login --scopes=https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/drive.file` to enable direct Drive uploads.",
-        )
-
-    metadata: dict[str, Any] = {"name": filename}
-    if folder_id:
-        metadata["parents"] = [folder_id]
-
-    boundary = "-------mc_data_prep_drive_boundary"
-    body = (
-        f"--{boundary}\r\n"
-        f"Content-Type: application/json; charset=UTF-8\r\n\r\n"
-        f"{json.dumps(metadata)}\r\n"
-        f"--{boundary}\r\n"
-        f"Content-Type: {mime_type}\r\n\r\n"
-    ).encode("utf-8") + data_bytes + f"\r\n--{boundary}--\r\n".encode("utf-8")
-
-    project_id = get_project_id()
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "Content-Type": f"multipart/related; boundary={boundary}",
-    }
-    if project_id:
-        headers["X-Goog-User-Project"] = project_id
-
-    try:
-        resp = requests.post(
-            "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink",
-            headers=headers,
-            data=body,
-            timeout=30,
-        )
-        if resp.status_code in (200, 201):
-            info = resp.json()
-            link = info.get("webViewLink") or f"https://drive.google.com/file/d/{info.get('id')}/view"
-            return True, link
-        return (
-            False,
-            f"Google Drive API returned HTTP {resp.status_code} (insufficient Drive OAuth scope in current ADC). "
-            "Re-authenticate with `--scopes=https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/drive.file` to enable direct Drive uploads.",
-        )
-    except Exception as e:
-        return False, f"Google Drive upload failed: {e}"
-
-
 async def export_comprehensive_assessment_pdf(
     export_prefix: str | None = None,
-    upload_to_drive: bool = False,
+    upload_to_drive: bool | None = None,
     tool_context: ToolContext | None = None,
 ) -> str:
-    """Generates and exports an all-encompassing multi-page executive PDF (`comprehensive_assessment_report.pdf`) and companion Markdown (`comprehensive_assessment_report.md`) to Cloud Storage.
+    """Generates and exports an all-encompassing multi-page executive PDF (`comprehensive_assessment_report.pdf`) and companion Markdown (`comprehensive_assessment_report.md`) to Cloud Storage and Google Drive.
 
     Includes KPI dashboard, donut charts, resource distribution histograms, all 13 Migration Center use-case
     group breakdowns, active-vs-stopped grouped chart, 100% stacked resource share chart, storage anomaly
@@ -2142,11 +2084,11 @@ async def export_comprehensive_assessment_pdf(
 
     Args:
         export_prefix: Optional GCS folder prefix inside the project bucket. Reuses the last export prefix from session state if omitted.
-        upload_to_drive: If True, also attempts to upload the generated PDF to Google Drive via Drive API v3 (requires Drive OAuth scope on ADC).
+        upload_to_drive: Whether to upload the generated reports to the authenticated user's Google Drive. Defaults to True (controlled by `AUTO_UPLOAD_TO_DRIVE`).
         tool_context: The ADK tool context.
 
     Returns:
-        Summary with GCS URIs (and Drive link/status if requested) and key executive findings.
+        Summary with GCS URIs, Google Drive links/status, and key executive findings.
     """
     project_id = get_project_id()
     location = (
@@ -2253,16 +2195,26 @@ async def export_comprehensive_assessment_pdf(
         return f"Error uploading comprehensive assessment report to Cloud Storage: {e}"
 
     drive_note = ""
-    if upload_to_drive:
-        ok, info = try_upload_to_google_drive(
+    if is_auto_drive_upload_enabled(upload_to_drive):
+        ok_pdf, info_pdf = try_upload_to_google_drive(
             pdf_bytes,
             f"{project_id}_comprehensive_assessment_report.pdf",
             mime_type="application/pdf",
+            tool_context=tool_context,
         )
-        if ok:
-            drive_note = f"- **Google Drive Link**: {info}\n"
+        ok_md, info_md = try_upload_to_google_drive(
+            md_text.encode("utf-8"),
+            f"{project_id}_comprehensive_assessment_report.md",
+            mime_type="text/markdown",
+            tool_context=tool_context,
+        )
+        if ok_pdf or ok_md:
+            drive_note = (
+                f"- **Google Drive (PDF)**: {info_pdf if ok_pdf else 'skipped'}\n"
+                f"- **Google Drive (Markdown)**: {info_md if ok_md else 'skipped'}\n"
+            )
         else:
-            drive_note = f"- **Google Drive Status**: Skipped — {info}\n"
+            drive_note = f"- **Google Drive Status**: Skipped — {info_pdf}\n"
 
     bucket_name = get_bucket_name()
     return (

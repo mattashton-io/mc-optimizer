@@ -1,6 +1,74 @@
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+.venv*/
+venv/
+env/
+ENV/
+
+# Secrets, OAuth tokens, and Google Drive / GCP credentials
 .env
-*env
-env*
+.env.*
+!.env.example
+*.env
+!*.env.example
+credentials.json
+client_secret*.json
+token.json
+*token*.json
+*service-account*.json
+*service_account*.json
+application_default_credentials.json
+adc.json
+*.pem
+*.key
+*.p12
+*.pfx
+
+# ADK local state & SQLite databases
+.adk/
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite3-journal
+.saved_chats
+.google-agents-cli/
+
+# Generated exports, customer inventories, and local reports
 data/
-temp-term.txt
+exports/
 ref/
+temp-term.txt
+tmp*
+comprehensive_assessment_report.pdf
+comprehensive_assessment_report.md
+specs_snapshot.pdf
+specs_snapshot.md
+import_job_diff.md
+import_job_diff.csv
+RVTools_export_*.xlsx
+
+# Terraform
+.terraform/
+*.tfvars
+*.tfstate
+*.tfstate.*
+
+# OS & IDEs
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
