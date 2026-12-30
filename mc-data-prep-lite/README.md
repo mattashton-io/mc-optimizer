@@ -44,12 +44,15 @@ When using **Vertex AI** (the default), you do **not** need a `.env` file or `GE
      migrationcenter.googleapis.com \
      storage.googleapis.com \
      drive.googleapis.com \
+     bigquery.googleapis.com \
+     geminidataanalytics.googleapis.com \
      --project=<your-project-id>
    ```
    - Vertex AI API (`aiplatform.googleapis.com`)
    - Migration Center API (`migrationcenter.googleapis.com`)
    - Cloud Storage API (`storage.googleapis.com`)
    - Google Drive API (`drive.googleapis.com`) — required for automatic report uploads to the authenticated user's Google Drive.
+   - BigQuery API (`bigquery.googleapis.com`) & Gemini Data Analytics API (`geminidataanalytics.googleapis.com`) — required for loading vetted RVTools tables into BigQuery and running the Gemini-powered BigQuery Data Agent.
 3. **Automatic Google Drive Report Delivery**:
    - All report tools (`export_comprehensive_assessment_pdf`, `generate_migration_center_tco_report`, `export_specs_snapshot`, `export_import_job_diff`) **automatically upload** generated reports (PDF, Markdown, CSV) to the authenticated GCP user's Google Drive alongside Cloud Storage.
    - **Optional environment variables**:

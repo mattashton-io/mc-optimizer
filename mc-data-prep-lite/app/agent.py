@@ -55,6 +55,11 @@ from .preferences_and_reports import (
     list_migration_center_reports,
     list_preference_sets,
 )
+from .bigquery_data_agent import (
+    load_rvtools_to_bigquery,
+    create_or_update_bq_data_agent,
+    ask_bq_data_agent,
+)
 
 from .app_utils.project_utils import sync_project_env_vars
 
@@ -147,6 +152,11 @@ Your goal is to help users prepare, tag, import, group, and export their on-prem
 - **Specs Snapshot Report**: Every export automatically generates and uploads `specs_snapshot.md` and `specs_snapshot.pdf` containing high-level statistical metrics (total, average/mean, median, skewness of CPUs/VM, memory, and storage in both GiB and TiB, Linux vs. Windows breakdown, and distribution charts/graphs). You can also call `export_specs_snapshot(group_id=...)` directly if the user only asks for the report (uploads to GCS and Google Drive).
 - **Comprehensive Assessment & Discovery PDF**: When a user asks for an all-encompassing PDF report with graphs, charts, tables, use-case breakdowns, and Top 10 customer discovery questions, call `export_comprehensive_assessment_pdf(export_prefix=...)` (automatically uploads PDF and Markdown to GCS and the authenticated user's Google Drive).
 
+### BigQuery Warehouse & Gemini-Powered BigQuery Data Agent
+- **Load Vetted RVTools Data into BigQuery**: Call `load_rvtools_to_bigquery(dataset_id='mc_rvtools_inventory')` to load the vetted Migration Center inventory (`rvtools_vms`) and raw RVTools workbook tabs (`rvtools_vinfo`, `rvtools_vdisk`, `rvtools_vcpu`, `rvtools_vmemory`, `rvtools_vnetwork`, `rvtools_vhost`, `rvtools_vpartition`) into BigQuery.
+- **Provision BigQuery Data Agent**: Call `create_or_update_bq_data_agent(agent_id='rvtools-inventory-agent', dataset_id='mc_rvtools_inventory')` to create or update the Gemini-powered Conversational Analytics Data Agent over those BigQuery tables.
+- **Chat with BigQuery Data Agent**: Call `ask_bq_data_agent(question=..., agent_id='rvtools-inventory-agent')` to answer ad-hoc natural-language questions over the VM inventory with Gemini-generated SQL and grounded results.
+
 ### Important: Handling Uploads
 When a user uploads a file, you might see a placeholder like `[Artifact Uploaded: filename.xlsx]`. 
 This indicates that the file was successfully uploaded to the chat session as an ADK Artifact.
@@ -200,6 +210,9 @@ If a user uploads a .csv file that matches Migration Center manual upload templa
         ensure_standard_preference_sets,
         list_migration_center_reports,
         generate_migration_center_tco_report,
+        load_rvtools_to_bigquery,
+        create_or_update_bq_data_agent,
+        ask_bq_data_agent,
     ],
 )
 
